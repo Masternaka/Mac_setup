@@ -9,12 +9,20 @@ Scripts et fichiers de configuration pour personnaliser un environnement shell e
 ├── AGENTS.md
 ├── README.md
 ├── scripts/
-│   └── setup-shell.sh        # Installation et déploiement (simulation par défaut)
+│   ├── setup-shell.sh        # Installation et déploiement (simulation par défaut)
+│   └── update-shell.sh       # Mise à jour des outils, plugins et flavors Yazi
 ├── config/
+│   ├── Brewfile              # Liste Homebrew (CLI + Ghostty + police + apps macOS)
 │   ├── zshrc                 # Destination : ~/.zshrc
 │   ├── starship.toml         # Destination : ~/.config/starship.toml (mode sombre)
 │   ├── starship-latte.toml   # Destination : ~/.config/starship-latte.toml (mode clair)
-│   └── ghostty-config        # Destination : ~/.config/ghostty/config
+│   ├── ghostty-config        # Destination : ~/.config/ghostty/config
+│   ├── yazi/
+│   │   ├── yazi.toml         # Destination : ~/.config/yazi/yazi.toml
+│   │   ├── keymap.toml       # Destination : ~/.config/yazi/keymap.toml
+│   │   └── theme.toml        # Destination : ~/.config/yazi/theme.toml
+│   └── bat/
+│       └── config            # Destination : ~/.config/bat/config
 └── rollback/
     └── rollback-shell.sh     # Restauration de la sauvegarde (simulation par défaut)
 ```
@@ -44,6 +52,8 @@ Avec `--apply`, le script [`scripts/setup-shell.sh`](scripts/setup-shell.sh) ins
 | `lazygit` (`lg`) | Homebrew | Interface visuelle dans le terminal pour Git |
 | `tlrc` (`tldr`) | Homebrew | Fiches d’exemples courts pour les commandes CLI |
 | `yazi` (`y`) | Homebrew | Gestionnaire de fichiers terminal avec changement de dossier via `y` |
+| `jq`, `poppler`, `sevenzip`, `ffmpeg`, `imagemagick` | Homebrew | Aperçus avancés dans Yazi (JSON, PDF, archives, vidéos, images) |
+| Flavors Yazi Catppuccin | `ya pkg add` | Thèmes officiels `catppuccin-mocha` (sombre) et `catppuccin-latte` (clair) |
 | Oh My Zsh | Git (`~/.oh-my-zsh`) | Gestion de Zsh et des plugins (`git`, `macos`, `extract`, `sudo`) |
 | `fzf-tab` | Git (`~/.oh-my-zsh/custom/plugins/`) | Menu de complétion `Tab` interactif avec `fzf` et aperçu `eza` |
 | `zsh-completions` | Git (`~/.oh-my-zsh/custom/plugins/`) | Définitions de complétion supplémentaires |
@@ -59,6 +69,10 @@ Avec `--apply`, le script [`scripts/setup-shell.sh`](scripts/setup-shell.sh) ins
 | [`config/starship.toml`](config/starship.toml) | `~/.config/starship.toml` | Prompt Starship avec palette officielle Catppuccin Mocha (mode sombre) |
 | [`config/starship-latte.toml`](config/starship-latte.toml) | `~/.config/starship-latte.toml` | Prompt Starship avec palette officielle Catppuccin Latte (mode clair) |
 | [`config/ghostty-config`](config/ghostty-config) | `~/.config/ghostty/config` | Ta configuration Ghostty améliorée (`dark:Catppuccin Mocha,light:Catppuccin Latte`, 10 Mo de scrollback, compatibilité SSH, transparence, flou macOS, splits et raccourcis) |
+| [`config/yazi/yazi.toml`](config/yazi/yazi.toml) | `~/.config/yazi/yazi.toml` | Tri naturel, dossiers en premier, taille affichée, souris et réglages d’aperçu |
+| [`config/yazi/keymap.toml`](config/yazi/keymap.toml) | `~/.config/yazi/keymap.toml` | Raccourcis macOS (`Ctrl+P` Quick Look, `Ctrl+F` Finder, `Ctrl+G` lazygit) |
+| [`config/yazi/theme.toml`](config/yazi/theme.toml) | `~/.config/yazi/theme.toml` | Sélection automatique des flavors `catppuccin-mocha` (sombre) et `catppuccin-latte` (clair) |
+| [`config/bat/config`](config/bat/config) | `~/.config/bat/config` | Thème `ansi` (suit Mocha/Latte de Ghostty), numéros de ligne, marqueurs Git et italique |
 
 ## Mode d’emploi
 
@@ -92,9 +106,28 @@ Le script sauvegarde automatiquement les fichiers existants dans un dossier horo
 
 Une fois terminé, ouvre une nouvelle fenêtre Ghostty (ou lance `exec zsh`).
 
-### 4. Préserver tes réglages personnels (`~/.zshrc.local`)
+### 4. Préserver tes réglages personnels (`~/.zshrc.local`) vs réglages durables
 
-Si ton ancien `~/.zshrc` (conservé dans la sauvegarde horodatée) contenait des variables ou outils propres à ta machine (`PATH` spécifiques, `nvm`, `pyenv`, alias privés…), copie-les une seule fois dans `~/.zshrc.local`. Ce fichier est chargé automatiquement à la fin de `~/.zshrc` et n’est jamais écrasé par le script.
+- **Réglages privés ou propres à un seul Mac** (clés API, `PATH` spécifique à un projet) : place-les dans `~/.zshrc.local`, chargé automatiquement à la fin de `~/.zshrc` et jamais écrasé par le script.
+- **Réglages durables** (alias, prompt Starship, raccourcis Ghostty/Yazi) : modifie les fichiers dans `config/` de ce dépôt, relance `bash scripts/setup-shell.sh --apply`, puis commit sur GitHub.
+
+### 5. Mettre à jour les outils et plugins plus tard
+
+Pour mettre à jour les formules Homebrew du setup, Oh My Zsh, les 5 plugins Zsh et les flavors Yazi :
+
+```bash
+bash scripts/update-shell.sh           # simulation (défaut)
+bash scripts/update-shell.sh --apply   # mise à jour réelle
+```
+
+### 6. Réinstaller sur un nouveau Mac avec `config/Brewfile`
+
+Le fichier [`config/Brewfile`](config/Brewfile) rassemble Ghostty, JetBrainsMono Nerd Font et les 16 formules CLI (et tu peux y ajouter tes autres applications macOS) :
+
+```bash
+brew bundle check --file=config/Brewfile --verbose   # vérification
+brew bundle --file=config/Brewfile                   # installation
+```
 
 ### Note sur Ghostty sous macOS
 
@@ -127,6 +160,6 @@ bash rollback/rollback-shell.sh --backup "$HOME/.mac-setup-backups/shell-YYYYMMD
 Le retour arrière ne désinstalle pas automatiquement les formules Homebrew ni Oh My Zsh. Si tu souhaites aussi les retirer manuellement :
 
 ```bash
-brew uninstall starship zoxide fzf eza bat ripgrep fd git-delta lazygit tlrc yazi
+brew uninstall starship zoxide fzf eza bat ripgrep fd git-delta lazygit tlrc yazi jq poppler sevenzip ffmpeg imagemagick
 # Et, après vérification : supprimer le dossier ~/.oh-my-zsh
 ```

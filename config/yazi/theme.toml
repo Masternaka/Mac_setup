@@ -1,0 +1,13 @@
+# ==============================================================================
+# Thème Yazi — Catppuccin Mocha (sombre) & Latte (clair)
+# Destination prévue   : ~/.config/yazi/theme.toml
+# Prérequis            : Flavors installés via 'ya pkg add' (géré par setup-shell.sh)
+# Application manuelle : mkdir -p ~/.config/yazi && cp config/yazi/theme.toml ~/.config/yazi/theme.toml
+# Ou via le script     : bash scripts/setup-shell.sh --apply
+# ==============================================================================
+
+"$schema" = "https://yazi-rs.github.io/schemas/theme.json"
+
+[flavor]
+dark  = "catppuccin-mocha"
+light = "catppuccin-latte"

@@ -1,0 +1,51 @@
+# ==============================================================================
+# Brewfile — Mac_setup
+# Objectif : Lister les outils CLI, le terminal, la police et tes applications
+#            macOS installées via Homebrew pour reconstruire facilement un Mac.
+#
+# Vérification (lecture seule) :
+#   brew bundle check --file=config/Brewfile --verbose
+#
+# Application manuelle :
+#   brew bundle --file=config/Brewfile
+# ==============================================================================
+
+# --- Terminal et police ---
+cask "ghostty"
+cask "font-jetbrains-mono-nerd-font"
+
+# --- Outils CLI modernes ---
+brew "starship"
+brew "zoxide"
+brew "fzf"
+brew "eza"
+brew "bat"
+brew "ripgrep"
+brew "fd"
+brew "git-delta"
+brew "lazygit"
+brew "tlrc"
+brew "yazi"
+
+# --- Aperçus avancés pour Yazi (JSON, PDF, archives, vidéos, images) ---
+brew "jq"
+brew "poppler"
+brew "sevenzip"
+brew "ffmpeg"
+brew "imagemagick"
+
+# --- Outils IA & développement (casks) ---
+cask "antigravity-cli"
+cask "claude-code"
+cask "codex"
+
+# --- Navigateur et applications macOS (casks) ---
+cask "caskhub"
+cask "droppy"
+cask "fluidvoice"
+cask "helium-browser"
+cask "homebrew-app"
+cask "peel"
+cask "puremac"
+cask "thaw"
+cask "vorssaint"

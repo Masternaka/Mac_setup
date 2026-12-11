@@ -1,0 +1,25 @@
+# ==============================================================================
+# Raccourcis clavier Yazi (macOS) — Mac_setup
+# Destination prévue   : ~/.config/yazi/keymap.toml
+# Application manuelle : mkdir -p ~/.config/yazi && cp config/yazi/keymap.toml ~/.config/yazi/keymap.toml
+# Ou via le script     : bash scripts/setup-shell.sh --apply
+#
+# Utilise prepend_keymap pour ajouter ces raccourcis sans écraser ceux par défaut.
+# ==============================================================================
+
+"$schema" = "https://yazi-rs.github.io/schemas/keymap.json"
+
+[[mgr.prepend_keymap]]
+on   = "<C-p>"
+run  = "shell 'qlmanage -p %s >/dev/null 2>&1' --orphan"
+desc = "Aperçu Quick Look (macOS)"
+
+[[mgr.prepend_keymap]]
+on   = "<C-f>"
+run  = "shell 'open -R %s' --orphan"
+desc = "Révéler dans le Finder (macOS)"
+
+[[mgr.prepend_keymap]]
+on   = "<C-g>"
+run  = "shell 'lazygit' --block"
+desc = "Ouvrir lazygit dans le dossier courant"

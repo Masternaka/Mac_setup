@@ -3,8 +3,8 @@
 # Script      : rollback-shell.sh
 # Objectif    : Restaurer les fichiers de configuration (~/.zshrc,
 #               ~/.config/starship.toml, ~/.config/starship-latte.toml,
-#               ~/.config/ghostty/config) à partir d'une sauvegarde créée par
-#               scripts/setup-shell.sh.
+#               ~/.config/ghostty/config, ~/.config/yazi/*, ~/.config/bat/config)
+#               à partir d'une sauvegarde créée par scripts/setup-shell.sh.
 #
 # Cible       : macOS (Apple Silicon et Intel), compatible Bash 3.2+.
 # Prérequis   : Un dossier de sauvegarde horodaté dans ~/.mac-setup-backups/

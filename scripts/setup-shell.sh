@@ -18,17 +18,23 @@
 #
 # Effets sur le système (uniquement avec --apply) :
 #   - Installe les formules Homebrew manquantes : starship, zoxide, fzf, eza,
-#     bat, ripgrep, fd, git-delta, lazygit, tlrc, yazi
+#     bat, ripgrep, fd, git-delta, lazygit, tlrc, yazi, jq, poppler, sevenzip,
+#     ffmpeg, imagemagick
 #   - Clone Oh My Zsh dans ~/.oh-my-zsh (si absent)
 #   - Clone fzf-tab, zsh-completions, zsh-autosuggestions,
 #     zsh-syntax-highlighting et zsh-history-substring-search dans
 #     ~/.oh-my-zsh/custom/plugins/ (si absents)
+#   - Installe les thèmes (flavors) Yazi Catppuccin Mocha et Latte via 'ya'
 #   - Sauvegarde les fichiers existants dans ~/.mac-setup-backups/shell-<horodatage>/
 #   - Copie les fichiers livrables vers :
 #       * ~/.zshrc
 #       * ~/.config/starship.toml
 #       * ~/.config/starship-latte.toml
 #       * ~/.config/ghostty/config
+#       * ~/.config/yazi/yazi.toml
+#       * ~/.config/yazi/keymap.toml
+#       * ~/.config/yazi/theme.toml
+#       * ~/.config/bat/config
 #
 # Retour arrière :
 #   Exécuter le script de restauration (simulation par défaut) :
@@ -51,6 +57,7 @@ BACKUP_DIR="$BACKUP_ROOT/shell-$TIMESTAMP"
 BACKUP_CREATED=0
 
 GHOSTTY_MACOS_ALT_DIR="$HOME/Library/Application Support/com.mitchellh.ghostty"
+YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
 
 BREW_FORMULAS=(
   "starship"
@@ -64,6 +71,11 @@ BREW_FORMULAS=(
   "lazygit"
   "tlrc"
   "yazi"
+  "jq"
+  "poppler"
+  "sevenzip"
+  "ffmpeg"
+  "imagemagick"
 )
 
 # --- Modes d'exécution ---
@@ -201,7 +213,7 @@ check_prerequisites() {
   fi
 
   local cfg
-  for cfg in "zshrc" "starship.toml" "starship-latte.toml" "ghostty-config"; do
+  for cfg in "zshrc" "starship.toml" "starship-latte.toml" "ghostty-config" "yazi/yazi.toml" "yazi/keymap.toml" "yazi/theme.toml" "bat/config"; do
     if [[ ! -f "$CONFIG_DIR/$cfg" ]]; then
       log_error "Fichier livrable manquant dans le projet : $CONFIG_DIR/$cfg"
       missing=1
@@ -218,7 +230,7 @@ show_status() {
   log_info "=== Diagnostic de l'environnement (lecture seule) ==="
 
   local cmd
-  for cmd in brew git zsh starship zoxide fzf eza bat rg fd delta lazygit tldr yazi; do
+  for cmd in brew git zsh starship zoxide fzf eza bat rg fd delta lazygit tldr yazi jq pdftoppm 7zz ffmpeg magick; do
     if command -v "$cmd" >/dev/null 2>&1; then
       log_ok "Commande disponible : $cmd ($(command -v "$cmd"))"
     else
@@ -240,12 +252,32 @@ show_status() {
   check_plugin_status "zsh-syntax-highlighting" "zsh-syntax-highlighting.zsh"
   check_plugin_status "zsh-history-substring-search" "zsh-history-substring-search.zsh"
 
+  check_yazi_flavor_status "catppuccin-mocha"
+  check_yazi_flavor_status "catppuccin-latte"
+
   check_config_status "$CONFIG_DIR/zshrc" "$HOME/.zshrc"
   check_config_status "$CONFIG_DIR/starship.toml" "$HOME/.config/starship.toml"
   check_config_status "$CONFIG_DIR/starship-latte.toml" "$HOME/.config/starship-latte.toml"
   check_config_status "$CONFIG_DIR/ghostty-config" "$HOME/.config/ghostty/config"
+  check_config_status "$CONFIG_DIR/yazi/yazi.toml" "$HOME/.config/yazi/yazi.toml"
+  check_config_status "$CONFIG_DIR/yazi/keymap.toml" "$HOME/.config/yazi/keymap.toml"
+  check_config_status "$CONFIG_DIR/yazi/theme.toml" "$HOME/.config/yazi/theme.toml"
+  check_config_status "$CONFIG_DIR/bat/config" "$HOME/.config/bat/config"
 
   warn_ghostty_macos_alt
+}
+
+check_yazi_flavor_status() {
+  local flavor="$1"
+  local fdir="$YAZI_FLAVORS_DIR/$flavor.yazi"
+
+  if [[ -f "$fdir/flavor.toml" ]]; then
+    log_ok "Flavor Yazi présent : $flavor"
+  elif [[ -d "$fdir" ]]; then
+    log_warn "Dossier flavor Yazi incomplet : $fdir (flavor.toml absent)"
+  else
+    log_warn "Flavor Yazi absent  : $flavor"
+  fi
 }
 
 check_plugin_status() {
@@ -357,7 +389,39 @@ install_zsh_plugins() {
   install_zsh_plugin "zsh-history-substring-search" "https://github.com/zsh-users/zsh-history-substring-search.git" "zsh-history-substring-search.zsh"
 }
 
-# --- Étape 4 : Sauvegarde et déploiement des configurations ---
+# --- Étape 4 : Thèmes (flavors) Yazi ---
+install_yazi_flavor() {
+  local flavor="$1"
+  local pkg_spec="yazi-rs/flavors:$flavor"
+  local target_dir="$YAZI_FLAVORS_DIR/$flavor.yazi"
+
+  if [[ -f "$target_dir/flavor.toml" ]]; then
+    log_ok "Flavor Yazi déjà installé : $flavor"
+    return 0
+  fi
+
+  if [[ -d "$target_dir" ]]; then
+    log_error "Le dossier $target_dir existe déjà mais semble incomplet (flavor.toml absent)."
+    log_info "Vérifie ou déplace ce dossier manuellement avant de relancer le script."
+    exit 1
+  fi
+
+  if [[ "$DRY_RUN" -eq 0 ]] && ! command -v ya >/dev/null 2>&1; then
+    log_error "Commande 'ya' introuvable après l'installation de Yazi ; impossible d'installer le flavor $flavor."
+    exit 1
+  fi
+
+  log_info "Installation du flavor Yazi : $flavor"
+  run ya pkg add "$pkg_spec"
+}
+
+install_yazi_flavors() {
+  log_info "=== 4. Thèmes Yazi (Catppuccin Mocha & Latte) ==="
+  install_yazi_flavor "catppuccin-mocha"
+  install_yazi_flavor "catppuccin-latte"
+}
+
+# --- Étape 5 : Sauvegarde et déploiement des configurations ---
 ensure_backup_dir() {
   if [[ "$BACKUP_CREATED" -eq 0 ]]; then
     if [[ -e "$BACKUP_DIR" ]]; then
@@ -431,11 +495,15 @@ deploy_config_file() {
 }
 
 deploy_configs() {
-  log_info "=== 4. Déploiement des fichiers de configuration ==="
+  log_info "=== 5. Déploiement des fichiers de configuration ==="
   deploy_config_file "$CONFIG_DIR/zshrc" "$HOME/.zshrc" ".zshrc"
   deploy_config_file "$CONFIG_DIR/starship.toml" "$HOME/.config/starship.toml" ".config/starship.toml"
   deploy_config_file "$CONFIG_DIR/starship-latte.toml" "$HOME/.config/starship-latte.toml" ".config/starship-latte.toml"
   deploy_config_file "$CONFIG_DIR/ghostty-config" "$HOME/.config/ghostty/config" ".config/ghostty/config"
+  deploy_config_file "$CONFIG_DIR/yazi/yazi.toml" "$HOME/.config/yazi/yazi.toml" ".config/yazi/yazi.toml"
+  deploy_config_file "$CONFIG_DIR/yazi/keymap.toml" "$HOME/.config/yazi/keymap.toml" ".config/yazi/keymap.toml"
+  deploy_config_file "$CONFIG_DIR/yazi/theme.toml" "$HOME/.config/yazi/theme.toml" ".config/yazi/theme.toml"
+  deploy_config_file "$CONFIG_DIR/bat/config" "$HOME/.config/bat/config" ".config/bat/config"
 
   warn_ghostty_macos_alt
 }
@@ -475,6 +543,7 @@ main() {
   install_brew_formulas
   install_oh_my_zsh
   install_zsh_plugins
+  install_yazi_flavors
   deploy_configs
   print_summary
 }

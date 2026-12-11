@@ -92,7 +92,7 @@ run() {
 - Aucune commande destructrice sans confirmation explicite : pas de `rm -rf` avec des chemins calculés ou non vérifiés, toujours quoter les variables (`"$var"`), valider qu'une variable de chemin n'est pas vide avant de l'utiliser.
 - Aucun `sudo` dans les scripts. Si une étape en exige un, la documenter dans le README plutôt que de l'inclure.
 - Fournir, quand c'est pertinent, un script ou une section de **retour arrière** (annulation) qui rétablit l'état précédent.
-- Vérifier les dépendances avant d'agir et indiquer celles qui manquent. Sur le Mac cible, `zsh-setup.sh --apply` peut installer les formules Homebrew prévues et cloner les plugins Zsh à la demande de l'utilisateur. Homebrew et Git doivent déjà être disponibles. L'agent ne lance jamais ces installations sur la machine en cours.
+- Vérifier les dépendances avant d'agir et indiquer celles qui manquent. Sur le Mac cible, `setup-shell.sh --apply` peut installer les formules Homebrew prévues et cloner les plugins Zsh à la demande de l'utilisateur. Homebrew et Git doivent déjà être disponibles. L'agent ne lance jamais ces installations sur la machine en cours.
 - Pas de motifs de test dangereux, même derrière une option : ne jamais écrire de « mode test » qui exécute réellement des changements.
 
 ---

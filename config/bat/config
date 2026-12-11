@@ -1,0 +1,18 @@
+# ==============================================================================
+# Configuration bat — Mac_setup
+# Destination prévue   : ~/.config/bat/config
+# Application manuelle : mkdir -p ~/.config/bat && cp config/bat/config ~/.config/bat/config
+# Ou via le script     : bash scripts/setup-shell.sh --apply
+# ==============================================================================
+
+# Hérite des couleurs ANSI de Ghostty (Catppuccin Mocha en sombre, Latte en clair)
+--theme="ansi"
+
+# Affiche les numéros de ligne, les marqueurs Git et l'en-tête du fichier
+--style="numbers,changes,header"
+
+# Active l'italique dans le terminal
+--italic-text=always
+
+# Pagination automatique pour 'bat' (l'alias 'cat' dans ~/.zshrc force --paging=never)
+--paging=auto
