@@ -1,0 +1,152 @@
+# ==============================================================================
+# Configuration Zsh — Mac_setup
+# Destination prévue : ~/.zshrc
+# Application manuelle : cp config/zshrc ~/.zshrc
+# Ou via le script    : bash scripts/setup-shell.sh --apply
+# ==============================================================================
+
+# --- Homebrew (initialisation sans doublon, Apple Silicon et Intel) ---
+if ! command -v brew >/dev/null 2>&1; then
+  if [[ -x /opt/homebrew/bin/brew ]]; then
+    eval "$(/opt/homebrew/bin/brew shellenv)"
+  elif [[ -x /usr/local/bin/brew ]]; then
+    eval "$(/usr/local/bin/brew shellenv)"
+  fi
+fi
+
+# --- Historique Zsh ---
+HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
+HISTSIZE=50000
+SAVEHIST=50000
+setopt HIST_IGNORE_ALL_DUPS
+setopt HIST_IGNORE_SPACE
+setopt SHARE_HISTORY
+
+# --- Oh My Zsh ---
+export ZSH="$HOME/.oh-my-zsh"
+ZSH_THEME="" # Désactivé : Starship gère l'invite de commande
+
+# Complétions supplémentaires (doit être ajouté à fpath avant oh-my-zsh.sh)
+if [[ -d "${ZSH_CUSTOM:-$ZSH/custom}/plugins/zsh-completions/src" ]]; then
+  fpath=("${ZSH_CUSTOM:-$ZSH/custom}/plugins/zsh-completions/src" $fpath)
+fi
+
+# Ordre important :
+# - fzf-tab avant zsh-autosuggestions et zsh-syntax-highlighting
+# - zsh-history-substring-search après zsh-syntax-highlighting
+plugins=(
+  git
+  macos
+  extract
+  sudo
+  fzf-tab
+  zsh-autosuggestions
+  zsh-syntax-highlighting
+  zsh-history-substring-search
+)
+
+if [[ -f "$ZSH/oh-my-zsh.sh" ]]; then
+  source "$ZSH/oh-my-zsh.sh"
+fi
+
+# --- Recherche dans l'historique avec les flèches Haut / Bas ---
+if (( $+widgets[history-substring-search-up] )); then
+  bindkey '^[[A' history-substring-search-up
+  bindkey '^[[B' history-substring-search-down
+  bindkey "${terminfo[kcuu1]:-^[[A}" history-substring-search-up
+  bindkey "${terminfo[kcud1]:-^[[B}" history-substring-search-down
+fi
+
+# --- Alias modernes (activés uniquement si les outils sont présents) ---
+if command -v eza >/dev/null 2>&1; then
+  alias ls="eza --icons --group-directories-first"
+  alias ll="eza -la --icons --git --group-directories-first"
+  alias la="eza -a --icons --group-directories-first"
+  alias lt="eza --tree --level=2 --icons"
+  # Aperçu des dossiers dans fzf-tab lors d'un cd
+  zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza -1 --color=always --icons $realpath'
+fi
+
+if command -v bat >/dev/null 2>&1; then
+  alias cat="bat --paging=never"
+fi
+
+if command -v lazygit >/dev/null 2>&1; then
+  alias lg="lazygit"
+fi
+
+# --- Détection de l'apparence macOS (sombre = Catppuccin Mocha, clair = Latte) ---
+if [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null || true)" == "Dark" ]]; then
+  MAC_THEME="dark"
+else
+  MAC_THEME="light"
+fi
+
+# --- Git Delta (pager colorisé pour git diff / log sans modifier ~/.gitconfig) ---
+if command -v delta >/dev/null 2>&1; then
+  if [[ "$MAC_THEME" == "light" ]]; then
+    export GIT_PAGER="delta --light --line-numbers"
+  else
+    export GIT_PAGER="delta --dark --line-numbers"
+  fi
+fi
+
+# --- fzf + fd (palette Catppuccin Mocha / Latte selon l'apparence macOS) ---
+if command -v fd >/dev/null 2>&1; then
+  export FZF_DEFAULT_COMMAND="fd --type f --strip-cwd-prefix --hidden --follow --exclude .git"
+  export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+  export FZF_ALT_C_COMMAND="fd --type d --strip-cwd-prefix --hidden --follow --exclude .git"
+fi
+
+if command -v fzf >/dev/null 2>&1; then
+  if [[ "$MAC_THEME" == "light" ]]; then
+    export FZF_DEFAULT_OPTS="\
+--color=bg+:#ccd0da,bg:#eff1f5,spinner:#dc8a78,hl:#d20f39 \
+--color=fg:#4c4f69,header:#d20f39,info:#8839ef,pointer:#dc8a78 \
+--color=marker:#7287fd,fg+:#4c4f69,prompt:#8839ef,hl+:#d20f39 \
+--color=selected-bg:#bcc0cc \
+--multi"
+  else
+    export FZF_DEFAULT_OPTS="\
+--color=bg+:#313244,bg:#1e1e2e,spinner:#f5e0dc,hl:#f38ba8 \
+--color=fg:#cdd6f4,header:#f38ba8,info:#cba6f7,pointer:#f5e0dc \
+--color=marker:#b4befe,fg+:#cdd6f4,prompt:#cba6f7,hl+:#f38ba8 \
+--color=selected-bg:#45475a \
+--multi"
+  fi
+  source <(fzf --zsh)
+fi
+
+# --- Yazi (fonction 'y' qui change le dossier du shell en quittant Yazi) ---
+if command -v yazi >/dev/null 2>&1; then
+  function y() {
+    local tmp
+    tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
+    local cwd
+    yazi "$@" --cwd-file="$tmp"
+    if cwd="$(command cat -- "$tmp")" && [[ -n "$cwd" && "$cwd" != "$PWD" ]]; then
+      builtin cd -- "$cwd"
+    fi
+    rm -f -- "$tmp"
+  }
+fi
+
+# --- zoxide (navigation rapide) ---
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init zsh)"
+fi
+
+# --- Starship (toujours en dernier avant les surcharges locales) ---
+if command -v starship >/dev/null 2>&1; then
+  if [[ "$MAC_THEME" == "light" && -f "$HOME/.config/starship-latte.toml" ]]; then
+    export STARSHIP_CONFIG="$HOME/.config/starship-latte.toml"
+  else
+    export STARSHIP_CONFIG="$HOME/.config/starship.toml"
+  fi
+  eval "$(starship init zsh)"
+fi
+
+# --- Surcharges locales (spécifiques à cette machine, non versionnées) ---
+if [[ -f "$HOME/.zshrc.local" ]]; then
+  source "$HOME/.zshrc.local"
+fi

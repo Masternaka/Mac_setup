@@ -1,0 +1,109 @@
+# ==============================================================================
+# Configuration Starship — Thème Catppuccin Latte (mode clair macOS)
+# Destination prévue : ~/.config/starship-latte.toml
+# Application manuelle : mkdir -p ~/.config && cp config/starship-latte.toml ~/.config/starship-latte.toml
+# Ou via le script    : bash scripts/setup-shell.sh --apply
+# Prérequis           : Une Nerd Font (ex. JetBrainsMono Nerd Font) dans Ghostty
+# ==============================================================================
+
+"$schema" = 'https://starship.rs/config-schema.json'
+
+palette = "catppuccin_latte"
+add_newline = true
+
+format = """
+$directory\
+$git_branch\
+$git_status\
+$nodejs\
+$python\
+$rust\
+$golang\
+$cmd_duration\
+$line_break\
+$character"""
+
+[directory]
+style = "bold sapphire"
+truncation_length = 3
+truncate_to_repo = true
+read_only = " 󰌾"
+read_only_style = "red"
+
+[git_branch]
+symbol = " "
+style = "bold mauve"
+format = "sur [$symbol$branch]($style) "
+
+[git_status]
+style = "bold red"
+format = '([\[$all_status$ahead_behind\]]($style) )'
+conflicted = "="
+ahead = "⇡${count}"
+behind = "⇣${count}"
+diverged = "⇕⇡${ahead_count}⇣${behind_count}"
+untracked = "?"
+stashed = "$"
+modified = "!"
+staged = "+"
+renamed = "»"
+deleted = "✘"
+
+[nodejs]
+symbol = " "
+style = "green"
+format = "[$symbol($version )]($style)"
+
+[python]
+symbol = " "
+style = "yellow"
+format = "[$symbol($version )]($style)"
+
+[rust]
+symbol = " "
+style = "peach"
+format = "[$symbol($version )]($style)"
+
+[golang]
+symbol = " "
+style = "sky"
+format = "[$symbol($version )]($style)"
+
+[cmd_duration]
+min_time = 2_000
+style = "peach"
+format = "en [$duration]($style) "
+
+[character]
+success_symbol = "[❯](bold green)"
+error_symbol = "[❯](bold red)"
+vimcmd_symbol = "[❮](bold lavender)"
+
+# --- Palette officielle Catppuccin Latte ---
+[palettes.catppuccin_latte]
+rosewater = "#dc8a78"
+flamingo = "#dd7878"
+pink = "#ea76cb"
+mauve = "#8839ef"
+red = "#d20f39"
+maroon = "#e64553"
+peach = "#fe640b"
+yellow = "#df8e1d"
+green = "#40a02b"
+teal = "#179299"
+sky = "#04a5e5"
+sapphire = "#209fb5"
+blue = "#1e66f5"
+lavender = "#7287fd"
+text = "#4c4f69"
+subtext1 = "#5c5f77"
+subtext0 = "#6c6f85"
+overlay2 = "#7c7f93"
+overlay1 = "#8c8fa1"
+overlay0 = "#9ca0b0"
+surface2 = "#acb0be"
+surface1 = "#bcc0cc"
+surface0 = "#ccd0da"
+base = "#eff1f5"
+mantle = "#e6e9ef"
+crust = "#dce0e8"
