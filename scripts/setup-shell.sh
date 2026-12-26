@@ -1,45 +1,36 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script      : setup-shell.sh
-# Objectif    : Installer les outils CLI modernes (Starship, zoxide, fzf, eza,
-#               bat, ripgrep, fd, git-delta, lazygit, tlrc, yazi), Oh My Zsh et
-#               les plugins Zsh, puis déployer les configurations Zsh, Starship
-#               et Ghostty (thème Catppuccin Mocha).
+# Objectif    : Installer les outils CLI modernes, Oh My Zsh, les plugins Zsh,
+#               les flavors Yazi et déployer les configurations Zsh, Starship,
+#               Ghostty, Yazi et bat selon le profil choisi.
 #
 # Cible       : macOS (Apple Silicon et Intel), compatible Bash 3.2+.
-# Prérequis   : Homebrew et Git déjà installés ; Ghostty et JetBrainsMono Nerd
-#               Font déjà installés pour le rendu des icônes.
+# Prérequis   : Homebrew et Git (selon les composants sélectionnés).
 #
 # Options     :
-#   --dry-run   Mode simulation par défaut (affiche les actions sans rien modifier)
-#   --apply     Applique réellement les installations et copies de configuration
-#   --status    Affiche l'état actuel des outils, plugins et fichiers (lecture seule)
-#   -h, --help  Affiche cette aide
+#   --dry-run                  Mode simulation par défaut (aucune modification)
+#   --apply                    Applique réellement les actions
+#   --status, --check          Diagnostic complet en lecture seule
+#   --profile <nom>            Profil : minimal | terminal (défaut) | dev |
+#                              ia | apps | complet | personnalise
+#   --brew-mode <mode>         manquants (défaut) | maj | selection | ignorer
+#   --zshrc-policy <mode>      demander (défaut) | conserver | remplacer
+#   --backup-only              Crée uniquement une sauvegarde de l'état actuel
+#   --log                      Active un journal persistant (mode --apply seul)
+#   -h, --help                 Affiche cette aide
 #
 # Effets sur le système (uniquement avec --apply) :
-#   - Installe les formules Homebrew manquantes : starship, zoxide, fzf, eza,
-#     bat, ripgrep, fd, git-delta, lazygit, tlrc, yazi, jq, poppler, sevenzip,
-#     ffmpeg, imagemagick
-#   - Clone Oh My Zsh dans ~/.oh-my-zsh (si absent)
-#   - Clone fzf-tab, zsh-completions, zsh-autosuggestions,
-#     zsh-syntax-highlighting et zsh-history-substring-search dans
-#     ~/.oh-my-zsh/custom/plugins/ (si absents)
-#   - Installe les thèmes (flavors) Yazi Catppuccin Mocha et Latte via 'ya'
-#   - Sauvegarde les fichiers existants dans ~/.mac-setup-backups/shell-<horodatage>/
-#   - Copie les fichiers livrables vers :
-#       * ~/.zshrc
-#       * ~/.config/starship.toml
-#       * ~/.config/starship-latte.toml
-#       * ~/.config/ghostty/config
-#       * ~/.config/yazi/yazi.toml
-#       * ~/.config/yazi/keymap.toml
-#       * ~/.config/yazi/theme.toml
-#       * ~/.config/bat/config
+#   - Crée un verrou d'exécution dans ~/.mac-setup-backups/.mac-setup.lock
+#   - Installe les paquets Homebrew sélectionnés sans mise à jour globale implicite
+#   - Clone Oh My Zsh et les 5 plugins Zsh depuis leurs dépôts officiels
+#   - Installe les flavors Yazi Catppuccin Mocha et Latte via 'ya'
+#   - Sauvegarde l'état initial et les fichiers existants (manifeste v2 + SHA-256)
+#   - Déploie les configurations choisies (avec protection interactive de ~/.zshrc)
 #
 # Retour arrière :
-#   Exécuter le script de restauration (simulation par défaut) :
-#     bash rollback/rollback-shell.sh --dry-run
-#     bash rollback/rollback-shell.sh --apply
+#   bash rollback/rollback-shell.sh --dry-run
+#   bash rollback/rollback-shell.sh --apply
 # ==============================================================================
 
 set -euo pipefail
@@ -55,75 +46,45 @@ BACKUP_ROOT="$HOME/.mac-setup-backups"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 BACKUP_DIR="$BACKUP_ROOT/shell-$TIMESTAMP"
 BACKUP_CREATED=0
+NB_COPIES=0
 
 GHOSTTY_MACOS_ALT_DIR="$HOME/Library/Application Support/com.mitchellh.ghostty"
 YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
 
-BREW_FORMULAS=(
-  "starship"
-  "zoxide"
-  "fzf"
-  "eza"
-  "bat"
-  "ripgrep"
-  "fd"
-  "git-delta"
-  "lazygit"
-  "tlrc"
-  "yazi"
-  "jq"
-  "poppler"
-  "sevenzip"
-  "ffmpeg"
-  "imagemagick"
-)
+# --- Chargement des bibliothèques communes ---
+source "$SCRIPT_DIR/lib/commun.inc"
+source "$SCRIPT_DIR/lib/verrou.inc"
+source "$SCRIPT_DIR/lib/inventaire.inc"
+source "$SCRIPT_DIR/lib/sauvegarde.inc"
+source "$SCRIPT_DIR/lib/zsh-protection.inc"
+source "$SCRIPT_DIR/lib/homebrew.inc"
+source "$SCRIPT_DIR/lib/git-plugins.inc"
+source "$SCRIPT_DIR/lib/diagnostic.inc"
 
-# --- Modes d'exécution ---
+# --- Modes et options ---
 DRY_RUN=1
 SEEN_DRY_RUN=0
 SEEN_APPLY=0
 MODE_STATUS=0
+MODE_BACKUP_ONLY=0
+PROFILE="terminal"
+BREW_MODE="manquants"
+ZSHRC_POLICY="demander"
 
-# --- Couleurs (désactivées hors terminal) ---
-if [[ -t 1 ]]; then
-  C_RESET=$'\033[0m'
-  C_BLUE=$'\033[0;34m'
-  C_GREEN=$'\033[0;32m'
-  C_YELLOW=$'\033[0;33m'
-  C_RED=$'\033[0;31m'
-else
-  C_RESET=""
-  C_BLUE=""
-  C_GREEN=""
-  C_YELLOW=""
-  C_RED=""
-fi
+# Composants activés (déterminés par le profil)
+DO_BREW_CLI=1
+DO_BREW_CASKS_CORE=0
+DO_BREW_IA=0
+DO_BREW_APPS=0
+DO_GIT_PLUGINS=1
+DO_YAZI_FLAVORS=1
+DO_CONFIGS=1
 
-# --- Journalisation ---
-log_info() {
-  printf '%s[INFO]%s %s\n' "$C_BLUE" "$C_RESET" "$*"
-}
-
-log_ok() {
-  printf '%s[OK]%s %s\n' "$C_GREEN" "$C_RESET" "$*"
-}
-
-log_warn() {
-  printf '%s[WARN]%s %s\n' "$C_YELLOW" "$C_RESET" "$*"
-}
-
-log_error() {
-  printf '%s[ERREUR]%s %s\n' "$C_RED" "$C_RESET" "$*" >&2
-}
-
-# --- Enveloppe d'exécution ---
-run() {
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    log_info "[SIMULATION] $*"
-  else
-    "$@"
-  fi
-}
+# Tableaux de déploiement
+SOURCES=()
+DESTINATIONS=()
+AVANT=()
+APRES=()
 
 # --- Aide ---
 usage() {
@@ -131,20 +92,39 @@ usage() {
 Usage : bash scripts/setup-shell.sh [OPTIONS]
 
 Installe les outils CLI modernes, Oh My Zsh, les plugins Zsh et déploie les
-configurations Zsh, Starship et Ghostty (thème Catppuccin Mocha).
+configurations Zsh, Starship, Ghostty, Yazi et bat.
 
 Par défaut, le script s'exécute en mode simulation (--dry-run) et ne modifie rien.
 
 Options :
-  --dry-run    Affiche les actions prévues sans rien modifier (défaut)
-  --apply      Applique réellement les installations et copies de configuration
-  --status     Affiche l'état actuel des outils, plugins et fichiers (lecture seule)
-  -h, --help   Affiche cette aide
+  --dry-run                  Affiche les actions prévues sans rien modifier (défaut)
+  --apply                    Applique réellement les opérations
+  --status, --check          Exécute le diagnostic complet (lecture seule)
+  --profile <nom>            Profil d'installation :
+                               minimal      : configurations de base uniquement
+                               terminal     : CLI + Oh My Zsh + plugins + Yazi + configs (défaut)
+                               dev          : terminal + casks terminal/police
+                               ia           : outils IA (config/Brewfile.ia)
+                               apps         : applications macOS (config/Brewfile.apps)
+                               complet      : dev + ia + apps
+                               personnalise : sélection interactive des composants
+  --brew-mode <mode>         manquants (défaut) | maj | selection | ignorer
+  --zshrc-policy <mode>      demander (défaut) | conserver | remplacer
+  --backup-only              Crée uniquement une sauvegarde de l'état actuel
+  --log                      Enregistre un journal protégé (uniquement avec --apply)
+  -h, --help                 Affiche cette aide
+
+Codes de sortie :
+  0 : Succès (ou simulation réussie)   1 : Erreur générale
+  2 : Erreur d'arguments               3 : Prérequis ou diagnostic critique
+  4 : Verrou d'exécution actif         5 : Annulé par l'utilisateur
+  6 : Succès partiel (erreurs non fatales)   130 : Interruption (Ctrl+C / SIGTERM)
 
 Exemples :
-  bash scripts/setup-shell.sh
   bash scripts/setup-shell.sh --status
-  bash scripts/setup-shell.sh --apply
+  bash scripts/setup-shell.sh
+  bash scripts/setup-shell.sh --profile terminal --apply
+  bash scripts/setup-shell.sh --profile minimal --zshrc-policy conserver --apply
 EOF
 }
 
@@ -160,17 +140,47 @@ parse_args() {
         SEEN_APPLY=1
         DRY_RUN=0
         ;;
-      --status)
+      --status|--check)
         MODE_STATUS=1
+        ;;
+      --backup-only)
+        MODE_BACKUP_ONLY=1
+        ;;
+      --log)
+        ENABLE_LOG=1
+        ;;
+      --profile)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          log_error "L'option --profile attend un nom de profil."
+          exit "$EXIT_USAGE"
+        fi
+        PROFILE="$2"
+        shift
+        ;;
+      --brew-mode)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          log_error "L'option --brew-mode attend un mode (manquants|maj|selection|ignorer)."
+          exit "$EXIT_USAGE"
+        fi
+        BREW_MODE="$2"
+        shift
+        ;;
+      --zshrc-policy)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          log_error "L'option --zshrc-policy attend une politique (demander|conserver|remplacer)."
+          exit "$EXIT_USAGE"
+        fi
+        ZSHRC_POLICY="$2"
+        shift
         ;;
       -h|--help)
         usage
-        exit 0
+        exit "$EXIT_OK"
         ;;
       *)
         log_error "Option inconnue : $1"
         usage >&2
-        exit 2
+        exit "$EXIT_USAGE"
         ;;
     esac
     shift
@@ -178,120 +188,142 @@ parse_args() {
 
   if [[ "$SEEN_DRY_RUN" -eq 1 && "$SEEN_APPLY" -eq 1 ]]; then
     log_error "Les options --dry-run et --apply sont incompatibles."
-    exit 2
+    exit "$EXIT_USAGE"
   fi
 
   if [[ "$MODE_STATUS" -eq 1 && "$SEEN_APPLY" -eq 1 ]]; then
-    log_error "Les options --status et --apply sont incompatibles."
-    exit 2
+    log_error "Les options --status/--check et --apply sont incompatibles."
+    exit "$EXIT_USAGE"
   fi
+
+  case "$BREW_MODE" in
+    manquants|maj|selection|ignorer) ;;
+    *)
+      log_error "Mode Homebrew inconnu : $BREW_MODE (attendu : manquants|maj|selection|ignorer)"
+      exit "$EXIT_USAGE"
+      ;;
+  esac
+
+  case "$ZSHRC_POLICY" in
+    demander|conserver|remplacer) ;;
+    *)
+      log_error "Politique zshrc inconnue : $ZSHRC_POLICY (attendu : demander|conserver|remplacer)"
+      exit "$EXIT_USAGE"
+      ;;
+  esac
+
+  appliquer_profil "$PROFILE"
 }
 
-# --- Vérification des prérequis ---
-check_prerequisites() {
-  local missing=0
-
-  if [[ -z "${HOME:-}" || ! -d "$HOME" ]]; then
-    log_error "Variable HOME invalide ou dossier utilisateur introuvable."
-    exit 1
-  fi
-
-  if ! command -v brew >/dev/null 2>&1; then
-    log_error "Homebrew n'est pas détecté dans le PATH."
-    log_info "Installe Homebrew manuellement depuis https://brew.sh puis relance le script."
-    missing=1
-  else
-    log_ok "Homebrew détecté : $(command -v brew)"
-  fi
-
-  if ! command -v git >/dev/null 2>&1; then
-    log_error "Git n'est pas détecté dans le PATH."
-    log_info "Installe les Command Line Tools (xcode-select --install) puis relance le script."
-    missing=1
-  else
-    log_ok "Git détecté : $(command -v git)"
-  fi
-
-  local cfg
-  for cfg in "zshrc" "starship.toml" "starship-latte.toml" "ghostty-config" "yazi/yazi.toml" "yazi/keymap.toml" "yazi/theme.toml" "bat/config"; do
-    if [[ ! -f "$CONFIG_DIR/$cfg" ]]; then
-      log_error "Fichier livrable manquant dans le projet : $CONFIG_DIR/$cfg"
-      missing=1
-    fi
-  done
-
-  if [[ "$missing" -ne 0 ]]; then
-    exit 1
-  fi
+appliquer_profil() {
+  local p="$1"
+  case "$p" in
+    minimal)
+      DO_BREW_CLI=0
+      DO_BREW_CASKS_CORE=0
+      DO_BREW_IA=0
+      DO_BREW_APPS=0
+      DO_GIT_PLUGINS=0
+      DO_YAZI_FLAVORS=0
+      DO_CONFIGS=1
+      ;;
+    terminal)
+      DO_BREW_CLI=1
+      DO_BREW_CASKS_CORE=0
+      DO_BREW_IA=0
+      DO_BREW_APPS=0
+      DO_GIT_PLUGINS=1
+      DO_YAZI_FLAVORS=1
+      DO_CONFIGS=1
+      ;;
+    dev)
+      DO_BREW_CLI=1
+      DO_BREW_CASKS_CORE=1
+      DO_BREW_IA=0
+      DO_BREW_APPS=0
+      DO_GIT_PLUGINS=1
+      DO_YAZI_FLAVORS=1
+      DO_CONFIGS=1
+      ;;
+    ia)
+      DO_BREW_CLI=0
+      DO_BREW_CASKS_CORE=0
+      DO_BREW_IA=1
+      DO_BREW_APPS=0
+      DO_GIT_PLUGINS=0
+      DO_YAZI_FLAVORS=0
+      DO_CONFIGS=0
+      ;;
+    apps)
+      DO_BREW_CLI=0
+      DO_BREW_CASKS_CORE=0
+      DO_BREW_IA=0
+      DO_BREW_APPS=1
+      DO_GIT_PLUGINS=0
+      DO_YAZI_FLAVORS=0
+      DO_CONFIGS=0
+      ;;
+    complet)
+      DO_BREW_CLI=1
+      DO_BREW_CASKS_CORE=1
+      DO_BREW_IA=1
+      DO_BREW_APPS=1
+      DO_GIT_PLUGINS=1
+      DO_YAZI_FLAVORS=1
+      DO_CONFIGS=1
+      ;;
+    personnalise)
+      selectionner_composants_interactif
+      ;;
+    *)
+      log_error "Profil inconnu : $p (attendu : minimal|terminal|dev|ia|apps|complet|personnalise)"
+      exit "$EXIT_USAGE"
+      ;;
+  esac
 }
 
-# --- Mode diagnostic (--status, lecture seule) ---
-show_status() {
-  log_info "=== Diagnostic de l'environnement (lecture seule) ==="
-
-  local cmd
-  for cmd in brew git zsh starship zoxide fzf eza bat rg fd delta lazygit tldr yazi jq pdftoppm 7zz ffmpeg magick; do
-    if command -v "$cmd" >/dev/null 2>&1; then
-      log_ok "Commande disponible : $cmd ($(command -v "$cmd"))"
-    else
-      log_warn "Commande absente    : $cmd"
-    fi
-  done
-
-  if [[ -f "$OH_MY_ZSH_DIR/oh-my-zsh.sh" ]]; then
-    log_ok "Oh My Zsh présent   : $OH_MY_ZSH_DIR"
-  elif [[ -d "$OH_MY_ZSH_DIR" ]]; then
-    log_warn "Dossier Oh My Zsh présent mais incomplet : $OH_MY_ZSH_DIR"
-  else
-    log_warn "Oh My Zsh absent    : $OH_MY_ZSH_DIR"
+_demander_oui_non() {
+  local question="$1"
+  local defaut="${2:-N}"
+  local rep=""
+  if [[ ! -t 0 ]]; then
+    [[ "$defaut" == "O" ]] && return 0 || return 1
   fi
-
-  check_plugin_status "fzf-tab" "fzf-tab.plugin.zsh"
-  check_plugin_status "zsh-completions" "zsh-completions.plugin.zsh"
-  check_plugin_status "zsh-autosuggestions" "zsh-autosuggestions.zsh"
-  check_plugin_status "zsh-syntax-highlighting" "zsh-syntax-highlighting.zsh"
-  check_plugin_status "zsh-history-substring-search" "zsh-history-substring-search.zsh"
-
-  check_yazi_flavor_status "catppuccin-mocha"
-  check_yazi_flavor_status "catppuccin-latte"
-
-  check_config_status "$CONFIG_DIR/zshrc" "$HOME/.zshrc"
-  check_config_status "$CONFIG_DIR/starship.toml" "$HOME/.config/starship.toml"
-  check_config_status "$CONFIG_DIR/starship-latte.toml" "$HOME/.config/starship-latte.toml"
-  check_config_status "$CONFIG_DIR/ghostty-config" "$HOME/.config/ghostty/config"
-  check_config_status "$CONFIG_DIR/yazi/yazi.toml" "$HOME/.config/yazi/yazi.toml"
-  check_config_status "$CONFIG_DIR/yazi/keymap.toml" "$HOME/.config/yazi/keymap.toml"
-  check_config_status "$CONFIG_DIR/yazi/theme.toml" "$HOME/.config/yazi/theme.toml"
-  check_config_status "$CONFIG_DIR/bat/config" "$HOME/.config/bat/config"
-
-  warn_ghostty_macos_alt
+  if ! rep="$(lire_reponse "  $question ")"; then
+    return 1
+  fi
+  rep="${rep:-$defaut}"
+  [[ "$rep" == "o" || "$rep" == "O" ]]
 }
 
-check_yazi_flavor_status() {
-  local flavor="$1"
-  local fdir="$YAZI_FLAVORS_DIR/$flavor.yazi"
-
-  if [[ -f "$fdir/flavor.toml" ]]; then
-    log_ok "Flavor Yazi présent : $flavor"
-  elif [[ -d "$fdir" ]]; then
-    log_warn "Dossier flavor Yazi incomplet : $fdir (flavor.toml absent)"
-  else
-    log_warn "Flavor Yazi absent  : $flavor"
+selectionner_composants_interactif() {
+  if [[ ! -t 0 ]]; then
+    log_warn "Profil personnalisé sans terminal interactif : bascule vers le profil 'minimal'."
+    appliquer_profil "minimal"
+    return 0
   fi
+  echo ""
+  log_info "=== Sélection personnalisée des composants ==="
+  DO_BREW_CLI=0;        _demander_oui_non "Installer les outils CLI Homebrew (config/Brewfile) ? [O/n] :" "O" && DO_BREW_CLI=1 || true
+  DO_BREW_CASKS_CORE=0; _demander_oui_non "Installer Ghostty et JetBrainsMono Nerd Font (casks) ? [o/N] :" "N" && DO_BREW_CASKS_CORE=1 || true
+  DO_BREW_IA=0;         _demander_oui_non "Installer les outils IA (config/Brewfile.ia) ? [o/N] :" "N" && DO_BREW_IA=1 || true
+  DO_BREW_APPS=0;       _demander_oui_non "Installer les applications macOS (config/Brewfile.apps) ? [o/N] :" "N" && DO_BREW_APPS=1 || true
+  DO_GIT_PLUGINS=0;     _demander_oui_non "Installer Oh My Zsh et les 5 plugins Zsh ? [O/n] :" "O" && DO_GIT_PLUGINS=1 || true
+  DO_YAZI_FLAVORS=0;    _demander_oui_non "Installer les thèmes (flavors) Yazi Catppuccin ? [O/n] :" "O" && DO_YAZI_FLAVORS=1 || true
+  DO_CONFIGS=0;         _demander_oui_non "Déployer les fichiers de configuration (Zsh, Starship, Ghostty, Yazi, bat) ? [O/n] :" "O" && DO_CONFIGS=1 || true
 }
 
-check_plugin_status() {
-  local plugin="$1"
-  local sentinel="$2"
-  local pdir="$ZSH_CUSTOM_DIR/plugins/$plugin"
-
-  if [[ -f "$pdir/$sentinel" ]]; then
-    log_ok "Plugin Zsh présent  : $plugin"
-  elif [[ -d "$pdir" ]]; then
-    log_warn "Dossier plugin incomplet : $pdir ($sentinel absent)"
-  else
-    log_warn "Plugin Zsh absent   : $plugin"
-  fi
+liste_composants_actifs() {
+  local liste=""
+  [[ "$DO_BREW_CLI" -eq 1 ]] && liste="${liste}brew-cli,"
+  [[ "$DO_BREW_CASKS_CORE" -eq 1 ]] && liste="${liste}brew-casks-core,"
+  [[ "$DO_BREW_IA" -eq 1 ]] && liste="${liste}brew-ia,"
+  [[ "$DO_BREW_APPS" -eq 1 ]] && liste="${liste}brew-apps,"
+  [[ "$DO_GIT_PLUGINS" -eq 1 ]] && liste="${liste}git-plugins,"
+  [[ "$DO_YAZI_FLAVORS" -eq 1 ]] && liste="${liste}yazi-flavors,"
+  [[ "$DO_CONFIGS" -eq 1 ]] && liste="${liste}configs,"
+  liste="${liste%,}"
+  printf '%s' "${liste:-aucun}"
 }
 
 warn_ghostty_macos_alt() {
@@ -304,223 +336,216 @@ warn_ghostty_macos_alt() {
   done
 }
 
-check_config_status() {
-  local src="$1"
-  local dest="$2"
-
-  if [[ -L "$dest" ]]; then
-    if [[ ! -e "$dest" ]]; then
-      log_warn "Lien cassé          : $dest (sera sauvegardé puis remplacé)"
-    else
-      log_info "Lien symbolique     : $dest (sera sauvegardé puis remplacé par une copie)"
-    fi
-  elif [[ ! -e "$dest" ]]; then
-    log_warn "Config absente      : $dest"
-  elif [[ -d "$dest" ]]; then
-    log_error "Dossier inattendu   : $dest (un fichier est attendu)"
-  elif [[ -f "$src" ]] && cmp -s "$src" "$dest"; then
-    log_ok "Config identique    : $dest"
-  else
-    log_info "Config différente   : $dest (sera sauvegardée avant remplacement)"
-  fi
-}
-
-# --- Étape 1 : Formules Homebrew ---
-install_brew_formulas() {
-  log_info "=== 1. Outils CLI via Homebrew ==="
-  local formula
-  for formula in "${BREW_FORMULAS[@]}"; do
-    if brew list --formula "$formula" >/dev/null 2>&1; then
-      log_ok "Formule déjà installée : $formula"
-    else
-      log_info "Installation de la formule : $formula"
-      run brew install "$formula"
-    fi
-  done
-}
-
-# --- Étape 2 : Oh My Zsh ---
-install_oh_my_zsh() {
-  log_info "=== 2. Oh My Zsh ==="
-  if [[ -f "$OH_MY_ZSH_DIR/oh-my-zsh.sh" ]]; then
-    log_ok "Oh My Zsh déjà installé : $OH_MY_ZSH_DIR"
-    return 0
-  fi
-
-  if [[ -d "$OH_MY_ZSH_DIR" ]]; then
-    log_error "Le dossier $OH_MY_ZSH_DIR existe déjà mais semble incomplet (oh-my-zsh.sh absent)."
-    log_info "Vérifie ou déplace ce dossier manuellement avant de relancer le script."
-    exit 1
-  fi
-
-  log_info "Clonage de Oh My Zsh dans $OH_MY_ZSH_DIR"
-  run git clone --depth=1 https://github.com/ohmyzsh/ohmyzsh.git "$OH_MY_ZSH_DIR"
-}
-
-# --- Étape 3 : Plugins Zsh ---
-install_zsh_plugin() {
-  local name="$1"
-  local repo_url="$2"
-  local sentinel="$3"
-  local target_dir="$ZSH_CUSTOM_DIR/plugins/$name"
-
-  if [[ -f "$target_dir/$sentinel" ]]; then
-    log_ok "Plugin déjà installé : $name"
-    return 0
-  fi
-
-  if [[ -d "$target_dir" ]]; then
-    log_error "Le dossier $target_dir existe déjà mais semble incomplet ($sentinel absent)."
-    log_info "Vérifie ou déplace ce dossier manuellement avant de relancer le script."
-    exit 1
-  fi
-
-  run mkdir -p "$ZSH_CUSTOM_DIR/plugins"
-  log_info "Clonage du plugin $name dans $target_dir"
-  run git clone --depth=1 "$repo_url" "$target_dir"
-}
-
-install_zsh_plugins() {
-  log_info "=== 3. Plugins Zsh ==="
-  install_zsh_plugin "fzf-tab" "https://github.com/Aloxaf/fzf-tab.git" "fzf-tab.plugin.zsh"
-  install_zsh_plugin "zsh-completions" "https://github.com/zsh-users/zsh-completions.git" "zsh-completions.plugin.zsh"
-  install_zsh_plugin "zsh-autosuggestions" "https://github.com/zsh-users/zsh-autosuggestions.git" "zsh-autosuggestions.zsh"
-  install_zsh_plugin "zsh-syntax-highlighting" "https://github.com/zsh-users/zsh-syntax-highlighting.git" "zsh-syntax-highlighting.zsh"
-  install_zsh_plugin "zsh-history-substring-search" "https://github.com/zsh-users/zsh-history-substring-search.git" "zsh-history-substring-search.zsh"
-}
-
-# --- Étape 4 : Thèmes (flavors) Yazi ---
-install_yazi_flavor() {
-  local flavor="$1"
-  local pkg_spec="yazi-rs/flavors:$flavor"
-  local target_dir="$YAZI_FLAVORS_DIR/$flavor.yazi"
-
-  if [[ -f "$target_dir/flavor.toml" ]]; then
-    log_ok "Flavor Yazi déjà installé : $flavor"
-    return 0
-  fi
-
-  if [[ -d "$target_dir" ]]; then
-    log_error "Le dossier $target_dir existe déjà mais semble incomplet (flavor.toml absent)."
-    log_info "Vérifie ou déplace ce dossier manuellement avant de relancer le script."
-    exit 1
-  fi
-
-  if [[ "$DRY_RUN" -eq 0 ]] && ! command -v ya >/dev/null 2>&1; then
-    log_error "Commande 'ya' introuvable après l'installation de Yazi ; impossible d'installer le flavor $flavor."
-    exit 1
-  fi
-
-  log_info "Installation du flavor Yazi : $flavor"
-  run ya pkg add "$pkg_spec"
-}
-
-install_yazi_flavors() {
-  log_info "=== 4. Thèmes Yazi (Catppuccin Mocha & Latte) ==="
-  install_yazi_flavor "catppuccin-mocha"
-  install_yazi_flavor "catppuccin-latte"
-}
-
-# --- Étape 5 : Sauvegarde et déploiement des configurations ---
+# --- Gestion du dossier de sauvegarde ---
 ensure_backup_dir() {
   if [[ "$BACKUP_CREATED" -eq 0 ]]; then
     if [[ -e "$BACKUP_DIR" ]]; then
       BACKUP_DIR="${BACKUP_DIR}-$$"
     fi
-    run mkdir -p "$BACKUP_ROOT"
-    run chmod 700 "$BACKUP_ROOT"
-    run mkdir -p "$BACKUP_DIR/fichiers"
-    run chmod 700 "$BACKUP_DIR"
-    if [[ "$DRY_RUN" -eq 0 ]]; then
-      printf 'etat\trelatif\tdestination\n' > "$BACKUP_DIR/manifest.tsv"
-      chmod 600 "$BACKUP_DIR/manifest.tsv"
-    else
-      log_info "[SIMULATION] Création du manifeste : $BACKUP_DIR/manifest.tsv"
-    fi
+    run mkdir -p -m 700 "$BACKUP_ROOT"
+    run mkdir -m 700 "$BACKUP_DIR"
+    log_info "Dossier de sauvegarde : $BACKUP_DIR"
+    run ajouter_ligne "$BACKUP_DIR/manifest.tsv" $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie'
+    enregistrer_etat_initial "$BACKUP_DIR" "$PROFILE" "$(liste_composants_actifs)"
     BACKUP_CREATED=1
   fi
 }
 
-deploy_config_file() {
-  local src="$1"
-  local dest="$2"
-  local rel_path="$3"
-
-  if [[ -z "$src" || -z "$dest" || -z "$rel_path" ]]; then
-    log_error "Chemin vide détecté lors du déploiement d'une configuration."
-    exit 1
-  fi
-
-  if [[ -d "$dest" && ! -L "$dest" ]]; then
-    log_error "La destination est un dossier alors qu'un fichier est attendu : $dest"
-    exit 1
-  fi
-
-  if [[ -f "$dest" && ! -L "$dest" ]] && cmp -s "$src" "$dest"; then
-    log_ok "Déjà à jour : $dest"
+# --- Étape 1 : Homebrew ---
+etape_homebrew() {
+  if [[ "$BREW_MODE" == "ignorer" ]]; then
+    log_info "=== 1. Homebrew (ignoré à la demande) ==="
     return 0
   fi
 
-  local dest_parent
-  dest_parent="$(dirname "$dest")"
-  if [[ ! -d "$dest_parent" ]]; then
-    run mkdir -p "$dest_parent"
+  if [[ "$DO_BREW_CLI" -eq 0 && "$DO_BREW_CASKS_CORE" -eq 0 && "$DO_BREW_IA" -eq 0 && "$DO_BREW_APPS" -eq 0 ]]; then
+    return 0
+  fi
+
+  log_info "=== 1. Gestion Homebrew (mode : $BREW_MODE) ==="
+  afficher_note_effets_homebrew
+  local erreurs=0
+
+  if [[ "$DO_BREW_CLI" -eq 1 || "$DO_BREW_CASKS_CORE" -eq 1 ]]; then
+    traiter_brewfile "$CONFIG_DIR/Brewfile" "$BREW_MODE" "$DO_BREW_CASKS_CORE" "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+  fi
+
+  if [[ "$DO_BREW_IA" -eq 1 && -f "$CONFIG_DIR/Brewfile.ia" ]]; then
+    log_info "--- Groupe facultatif : Outils IA (config/Brewfile.ia) ---"
+    traiter_brewfile "$CONFIG_DIR/Brewfile.ia" "$BREW_MODE" 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+  fi
+
+  if [[ "$DO_BREW_APPS" -eq 1 && -f "$CONFIG_DIR/Brewfile.apps" ]]; then
+    log_info "--- Groupe facultatif : Applications macOS (config/Brewfile.apps) ---"
+    traiter_brewfile "$CONFIG_DIR/Brewfile.apps" "$BREW_MODE" 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+  fi
+
+  return "$erreurs"
+}
+
+# --- Étape 2 : Oh My Zsh et plugins Zsh ---
+etape_git_plugins() {
+  if [[ "$DO_GIT_PLUGINS" -eq 0 ]]; then
+    return 0
+  fi
+
+  log_info "=== 2. Oh My Zsh et plugins Zsh ==="
+  local erreurs=0
+  local entree nom url type_dest branche sentinelle dest
+  for entree in "${GIT_REPOS_INVENTAIRE[@]}"; do
+    IFS='|' read -r nom url type_dest branche sentinelle <<< "$entree"
+    dest="$(resoudre_chemin_repo "$nom" "$type_dest")"
+    installer_repo_git_securise "$nom" "$url" "$dest" "$branche" "$sentinelle" "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+  done
+  return "$erreurs"
+}
+
+# --- Étape 3 : Flavors Yazi ---
+etape_yazi_flavors() {
+  if [[ "$DO_YAZI_FLAVORS" -eq 0 ]]; then
+    return 0
+  fi
+
+  log_info "=== 3. Thèmes Yazi (Catppuccin Mocha & Latte) ==="
+  local erreurs=0 flavor pkg_spec target_dir
+  for flavor in "${YAZI_FLAVORS_INVENTAIRE[@]}"; do
+    pkg_spec="yazi-rs/flavors:$flavor"
+    target_dir="$YAZI_FLAVORS_DIR/$flavor.yazi"
+    if [[ -f "$target_dir/flavor.toml" ]]; then
+      log_ok "Flavor Yazi déjà installé : $flavor"
+      continue
+    fi
+    if [[ -d "$target_dir" ]]; then
+      log_error "Dossier flavor Yazi incomplet ($target_dir) : flavor.toml absent."
+      erreurs=$((erreurs + 1))
+      continue
+    fi
+    if [[ "$DRY_RUN" -eq 0 ]] && ! command -v ya >/dev/null 2>&1; then
+      log_error "Commande 'ya' introuvable ; impossible d'installer le flavor $flavor."
+      erreurs=$((erreurs + 1))
+      continue
+    fi
+    log_info "Installation du flavor Yazi : $flavor"
+    if run ya pkg add "$pkg_spec"; then
+      if [[ "$DRY_RUN" -eq 0 ]]; then
+        enregistrer_ajouts_session "$BACKUP_DIR" "yazi_flavor" "$flavor"
+      fi
+    else
+      log_error "Échec de l'installation du flavor Yazi : $flavor"
+      erreurs=$((erreurs + 1))
+    fi
+  done
+  return "$erreurs"
+}
+
+# --- Étape 4 : Préparation et sauvegarde des configurations ---
+preparer_copie() {
+  local src="$1" dest="$2" rel_path="$3"
+  local avant deploie etat perms ligne
+  verifier_parents "$dest"
+  [[ -f "$src" && ! -L "$src" ]] || arreter "Source invalide : $src"
+
+  avant="$(empreinte "$dest")"
+  deploie="$(empreinte "$src")"
+  perms="$(permissions_fichier "$dest")"
+
+  if [[ "$avant" == "$deploie" ]]; then
+    log_ok "Déjà à jour : $dest"
+    RPT_CONFIGS_OK=$((RPT_CONFIGS_OK + 1))
+    return 0
+  fi
+
+  # Protection spécifique pour ~/.zshrc
+  if [[ "$rel_path" == ".zshrc" ]]; then
+    decider_action_zshrc "$dest" "$src" "$ZSHRC_POLICY"
+    case "$ZSHRC_DECISION" in
+      conserver)
+        RPT_IGNORED=$((RPT_IGNORED + 1))
+        return 0
+        ;;
+      annuler)
+        afficher_rapport_final "Opération annulée par l'utilisateur"
+        exit "$EXIT_CANCEL"
+        ;;
+      remplacer) ;;
+    esac
   fi
 
   ensure_backup_dir
-
-  if [[ -e "$dest" || -L "$dest" ]]; then
-    local backup_target="$BACKUP_DIR/fichiers/$rel_path"
-    local backup_parent
-    backup_parent="$(dirname "$backup_target")"
-
-    log_info "Sauvegarde de $dest -> $backup_target"
-    run mkdir -p "$backup_parent"
-    run cp -pP "$dest" "$backup_target"
-    if [[ "$DRY_RUN" -eq 0 ]]; then
-      printf 'existant\t%s\t%s\n' "$rel_path" "$dest" >> "$BACKUP_DIR/manifest.tsv"
-    fi
-    if [[ -L "$dest" ]]; then
-      log_info "Suppression du lien symbolique avant copie : $dest"
-      run unlink "$dest"
-    fi
-  else
-    if [[ "$DRY_RUN" -eq 0 ]]; then
-      printf 'nouveau\t%s\t%s\n' "$rel_path" "$dest" >> "$BACKUP_DIR/manifest.tsv"
+  etat="nouveau"
+  if [[ "$avant" != "absent" ]]; then
+    etat="existant"
+    copier_et_verifier "$dest" "$BACKUP_DIR/fichiers/$rel_path" "$avant"
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      RPT_BACKUPS_PLANNED=$((RPT_BACKUPS_PLANNED + 1))
+    else
+      RPT_BACKUPS_DONE=$((RPT_BACKUPS_DONE + 1))
     fi
   fi
 
-  log_info "Copie de $src -> $dest"
-  run cp "$src" "$dest"
+  ligne="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s' "$MANIFEST_VERSION" "$etat" "$rel_path" "$dest" "$perms" "$avant" "$deploie")"
+  run ajouter_ligne "$BACKUP_DIR/manifest.tsv" "$ligne"
+  SOURCES[NB_COPIES]="$src"
+  DESTINATIONS[NB_COPIES]="$dest"
+  AVANT[NB_COPIES]="$avant"
+  APRES[NB_COPIES]="$deploie"
+  NB_COPIES=$((NB_COPIES + 1))
 }
 
-deploy_configs() {
-  log_info "=== 5. Déploiement des fichiers de configuration ==="
-  deploy_config_file "$CONFIG_DIR/zshrc" "$HOME/.zshrc" ".zshrc"
-  deploy_config_file "$CONFIG_DIR/starship.toml" "$HOME/.config/starship.toml" ".config/starship.toml"
-  deploy_config_file "$CONFIG_DIR/starship-latte.toml" "$HOME/.config/starship-latte.toml" ".config/starship-latte.toml"
-  deploy_config_file "$CONFIG_DIR/ghostty-config" "$HOME/.config/ghostty/config" ".config/ghostty/config"
-  deploy_config_file "$CONFIG_DIR/yazi/yazi.toml" "$HOME/.config/yazi/yazi.toml" ".config/yazi/yazi.toml"
-  deploy_config_file "$CONFIG_DIR/yazi/keymap.toml" "$HOME/.config/yazi/keymap.toml" ".config/yazi/keymap.toml"
-  deploy_config_file "$CONFIG_DIR/yazi/theme.toml" "$HOME/.config/yazi/theme.toml" ".config/yazi/theme.toml"
-  deploy_config_file "$CONFIG_DIR/bat/config" "$HOME/.config/bat/config" ".config/bat/config"
+etape_configurations() {
+  if [[ "$DO_CONFIGS" -eq 0 ]]; then
+    return 0
+  fi
 
+  log_info "=== 4. Sauvegarde et déploiement des configurations ==="
+  local entree src rel comp
+  for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
+    IFS='|' read -r src rel comp <<< "$entree"
+    preparer_copie "$CONFIG_DIR/$src" "$HOME/$rel" "$rel"
+  done
   warn_ghostty_macos_alt
 }
 
-# --- Bilan final ---
-print_summary() {
-  echo ""
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    log_info "=== Fin de la simulation (aucune modification effectuée) ==="
-    log_info "Pour appliquer réellement : bash scripts/setup-shell.sh --apply"
-  else
-    log_ok "=== Installation et configuration terminées ==="
-    if [[ "$BACKUP_CREATED" -eq 1 ]]; then
-      log_info "Sauvegarde horodatée créée dans : $BACKUP_DIR"
-      log_info "Si ton ancien ~/.zshrc contenait des réglages personnels, copie-les dans ~/.zshrc.local."
+# Sauvegarde seule (--backup-only) : capture tous les fichiers gérés sans rien modifier.
+executer_sauvegarde_seule() {
+  log_info "=== Création d'une sauvegarde complète de l'état actuel ==="
+  ensure_backup_dir
+
+  local entree src rel comp dest avant perms etat ligne
+  for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
+    IFS='|' read -r src rel comp <<< "$entree"
+    dest="$HOME/$rel"
+    verifier_parents "$dest"
+    avant="$(empreinte "$dest")"
+    perms="$(permissions_fichier "$dest")"
+    if [[ "$avant" == "absent" ]]; then
+      etat="nouveau"
+      log_info "Absent (noté dans le manifeste) : $dest"
+    else
+      etat="existant"
+      copier_et_verifier "$dest" "$BACKUP_DIR/fichiers/$rel" "$avant"
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        RPT_BACKUPS_PLANNED=$((RPT_BACKUPS_PLANNED + 1))
+      else
+        RPT_BACKUPS_DONE=$((RPT_BACKUPS_DONE + 1))
+      fi
+      log_ok "Sauvegardé : $dest"
     fi
-    log_info "Ouvre une nouvelle fenêtre Ghostty (ou exécute 'exec zsh') pour charger la configuration."
+    ligne="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s' "$MANIFEST_VERSION" "$etat" "$rel" "$dest" "$perms" "$avant" "$avant")"
+    run ajouter_ligne "$BACKUP_DIR/manifest.tsv" "$ligne"
+  done
+
+  local somme="empreinte_simulee"
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    somme="$(empreinte "$BACKUP_DIR/manifest.tsv")"
+  fi
+  run ajouter_ligne "$BACKUP_DIR/manifest.sha256" "$somme"
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    afficher_rapport_final "Simulation de sauvegarde réussie"
+  else
+    log_ok "Sauvegarde créée dans : $BACKUP_DIR"
+    afficher_rapport_final "Sauvegarde terminée avec succès"
   fi
 }
 
@@ -528,24 +553,96 @@ print_summary() {
 main() {
   parse_args "$@"
 
+  local besoin_brew=0 besoin_git=0
+  if [[ "$BREW_MODE" != "ignorer" && ( "$DO_BREW_CLI" -eq 1 || "$DO_BREW_CASKS_CORE" -eq 1 || "$DO_BREW_IA" -eq 1 || "$DO_BREW_APPS" -eq 1 ) ]]; then
+    besoin_brew=1
+  fi
+  if [[ "$DO_GIT_PLUGINS" -eq 1 ]]; then
+    besoin_git=1
+  fi
+
   if [[ "$MODE_STATUS" -eq 1 ]]; then
-    show_status
-    exit 0
+    if executer_diagnostic_complet "$besoin_brew" "$besoin_git" "$DO_CONFIGS"; then
+      exit "$EXIT_OK"
+    else
+      exit "$EXIT_PREREQ"
+    fi
   fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    log_info "Mode SIMULATION actif (--dry-run par défaut). Aucune modification ne sera effectuée."
+    log_info "Mode SIMULATION actif (--dry-run par défaut). Profil : $PROFILE."
   else
-    log_info "Mode APPLICATION actif (--apply)."
+    log_info "Mode APPLICATION actif (--apply). Profil : $PROFILE."
+    acquerir_verrou "setup-shell ($PROFILE)"
+    init_log_file "setup-shell"
   fi
 
-  check_prerequisites
-  install_brew_formulas
-  install_oh_my_zsh
-  install_zsh_plugins
-  install_yazi_flavors
-  deploy_configs
-  print_summary
+  verifier_contexte
+
+  if [[ "$MODE_BACKUP_ONLY" -eq 1 ]]; then
+    executer_sauvegarde_seule
+    exit "$EXIT_OK"
+  fi
+
+  # Diagnostic bloquant avant toute modification réelle
+  if ! executer_diagnostic_complet "$besoin_brew" "$besoin_git" "$DO_CONFIGS"; then
+    log_error "Des erreurs critiques empêchent la poursuite de l'opération."
+    afficher_rapport_final "Échec : prérequis critiques non satisfaits"
+    exit "$EXIT_PREREQ"
+  fi
+
+  # Si --apply et des opérations Homebrew/Git sont prévues, initialiser la sauvegarde
+  # d'état initial dès maintenant pour enregistrer les ajouts de session.
+  if [[ "$DRY_RUN" -eq 0 && ( "$besoin_brew" -eq 1 || "$besoin_git" -eq 1 || "$DO_YAZI_FLAVORS" -eq 1 ) ]]; then
+    ensure_backup_dir
+  fi
+
+  local err_etapes=0
+  etape_homebrew || err_etapes=$((err_etapes + 1))
+  etape_git_plugins || err_etapes=$((err_etapes + 1))
+  etape_yazi_flavors || err_etapes=$((err_etapes + 1))
+  etape_configurations
+
+  # Sceller le manifeste puis appliquer les remplacements atomiques
+  if [[ "$BACKUP_CREATED" -eq 1 ]]; then
+    local somme="empreinte_simulee"
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+      somme="$(empreinte "$BACKUP_DIR/manifest.tsv")"
+    fi
+    run ajouter_ligne "$BACKUP_DIR/manifest.sha256" "$somme"
+
+    local i
+    for ((i = 0; i < NB_COPIES; i++)); do
+      remplacer "${SOURCES[i]}" "${DESTINATIONS[i]}" "${AVANT[i]}" "${APRES[i]}"
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        RPT_CONFIGS_TO_DEPLOY=$((RPT_CONFIGS_TO_DEPLOY + 1))
+      else
+        RPT_CONFIGS_DEPLOYED=$((RPT_CONFIGS_DEPLOYED + 1))
+      fi
+    done
+  fi
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    if [[ "$err_etapes" -gt 0 || "$RPT_ERRORS" -gt 0 ]]; then
+      afficher_rapport_final "Simulation terminée avec erreurs"
+      exit "$EXIT_PARTIAL"
+    fi
+    afficher_rapport_final "Simulation réussie (aucune modification)"
+    log_info "Pour appliquer réellement : bash scripts/setup-shell.sh --profile $PROFILE --apply"
+    exit "$EXIT_OK"
+  fi
+
+  if [[ "$err_etapes" -gt 0 || "$RPT_ERRORS" -gt 0 ]]; then
+    afficher_rapport_final "Succès partiel (vérifie les erreurs ci-dessus)"
+    exit "$EXIT_PARTIAL"
+  fi
+
+  if [[ "$BACKUP_CREATED" -eq 1 ]]; then
+    log_info "Sauvegarde horodatée : $BACKUP_DIR"
+  fi
+  log_info "Ouvre une nouvelle fenêtre Ghostty (ou exécute 'exec zsh') pour charger la configuration."
+  afficher_rapport_final "Succès complet"
+  exit "$EXIT_OK"
 }
 
 main "$@"

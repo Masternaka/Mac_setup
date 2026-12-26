@@ -1,165 +1,236 @@
 # Mac_setup
 
-Scripts et fichiers de configuration pour personnaliser un environnement shell et terminal sous macOS (**Zsh + Oh My Zsh + Starship + Ghostty**, thèmes **Catppuccin Mocha / Latte** selon l’apparence macOS).
+Assistant et scripts de configuration pour personnaliser de manière **sûre, modulaire, idempotente et réversible** un environnement shell et terminal sous macOS (**Zsh + Oh My Zsh + Starship + Ghostty + Yazi + bat**, thèmes **Catppuccin Mocha / Latte** selon l’apparence macOS).
+
+> **Principe de sécurité fondamental** : par défaut, tous les scripts s’exécutent en mode **simulation (`--dry-run`)** et ne modifient rien. Toute modification réelle exige explicitement `--apply`.
+
+---
 
 ## Organisation du dépôt
 
 ```text
 .
-├── AGENTS.md
-├── README.md
+├── AGENTS.md                         # Règles strictes de sécurité du dépôt
+├── README.md                         # Guide principal
+├── mac-setup.sh                      # Assistant interactif principal (simulation par défaut)
 ├── scripts/
-│   ├── setup-shell.sh        # Installation et déploiement (simulation par défaut)
-│   └── update-shell.sh       # Mise à jour des outils, plugins et flavors Yazi
+│   ├── lib/
+│   │   ├── commun.inc                # Couleurs (NO_COLOR), logs, run(), rapports, codes de sortie
+│   │   ├── verrou.inc                # Verrouillage atomique contre les exécutions simultanées
+│   │   ├── inventaire.inc            # Source unique (Brewfiles, dépôts Git, flavors, configs)
+│   │   ├── diagnostic.inc            # Diagnostic complet (--status / --check)
+│   │   ├── zsh-protection.inc        # Protection interactive de ~/.zshrc + détection d'outils
+│   │   ├── homebrew.inc              # Gestion contrôlée Homebrew (4 modes)
+│   │   ├── git-plugins.inc           # Installation / mise à jour Git vérifiées (--ff-only)
+│   │   └── sauvegarde.inc            # Sauvegardes SHA-256, manifeste v2, compatibilité v1/v0
+│   ├── formules.inc                  # Wrapper de compatibilité vers lib/inventaire.inc
+│   ├── sauvegarde.inc                # Wrapper de compatibilité vers lib/sauvegarde.inc
+│   ├── setup-shell.sh                # Installation et déploiement (profils + options CLI)
+│   └── update-shell.sh               # Mise à jour ciblée des outils, plugins et flavors Yazi
 ├── config/
-│   ├── Brewfile              # Liste Homebrew (CLI + Ghostty + police + apps macOS)
-│   ├── zshrc                 # Destination : ~/.zshrc
-│   ├── starship.toml         # Destination : ~/.config/starship.toml (mode sombre)
-│   ├── starship-latte.toml   # Destination : ~/.config/starship-latte.toml (mode clair)
-│   ├── ghostty-config        # Destination : ~/.config/ghostty/config
+│   ├── Brewfile                      # CLI + Ghostty + police (source principale)
+│   ├── Brewfile.ia                   # Outils IA facultatifs
+│   ├── Brewfile.apps                 # Applications macOS facultatives
+│   ├── plugins-lock.tsv              # Verrouillage facultatif des révisions Git (commenté par défaut)
+│   ├── zshrc                         # Destination : ~/.zshrc
+│   ├── starship.toml                 # Destination : ~/.config/starship.toml (mode sombre)
+│   ├── starship-latte.toml           # Destination : ~/.config/starship-latte.toml (mode clair)
+│   ├── ghostty-config                # Destination : ~/.config/ghostty/config
 │   ├── yazi/
-│   │   ├── yazi.toml         # Destination : ~/.config/yazi/yazi.toml
-│   │   ├── keymap.toml       # Destination : ~/.config/yazi/keymap.toml
-│   │   └── theme.toml        # Destination : ~/.config/yazi/theme.toml
+│   │   ├── yazi.toml                 # Destination : ~/.config/yazi/yazi.toml
+│   │   ├── keymap.toml               # Destination : ~/.config/yazi/keymap.toml
+│   │   └── theme.toml                # Destination : ~/.config/yazi/theme.toml
 │   └── bat/
-│       └── config            # Destination : ~/.config/bat/config
-└── rollback/
-    └── rollback-shell.sh     # Restauration de la sauvegarde (simulation par défaut)
+│       └── config                    # Destination : ~/.config/bat/config
+├── rollback/
+│   └── rollback-shell.sh             # Liste, vérification et restauration (sélective ou complète)
+├── tests/
+│   ├── run-tests.sh                  # Suite de 30 tests isolés (environnement jetable uniquement)
+│   └── README.md                     # Mode d'emploi des tests
+├── docs/
+│   ├── etat-du-projet.md             # État d'avancement, décisions techniques, validations
+│   ├── securite-et-limites.md        # Sécurité, Homebrew, confiance Git et limites du rollback
+│   ├── recuperation-urgence.md       # Récupération d'urgence Zsh et guide de dépannage
+│   └── validation-mac-jetable.md     # Procédure de validation sur Mac jetable + tableau des tests
+└── .github/
+    └── workflows/
+        └── ci-macos.yml              # Workflow GitHub Actions sur runner macOS temporaire
 ```
 
-## Prérequis
+---
 
-Sur le Mac cible (Apple Silicon ou Intel, macOS avec Bash 3.2 ou plus récent) :
+## Prérequis et versions macOS visées
 
-- **Homebrew** et **Git** déjà installés (`https://brew.sh`, `xcode-select --install`)
-- **Ghostty** déjà installé
-- **JetBrainsMono Nerd Font** déjà installée (pour le rendu des icônes Starship et `eza`)
+- **Système visé** : macOS 13 (Ventura), 14 (Sonoma), 15 (Sequoia) et versions ultérieures, sur **Apple Silicon (`arm64`)** comme **Intel (`x86_64`)**.
+- **Shell d'exécution des scripts** : compatible nativement avec **Bash 3.2** fourni par macOS (aucun Bash 4+ requis).
+- **Dépendances** (selon le profil choisi) :
+  - **Homebrew** déjà installé (`https://brew.sh`) pour l'installation/mise à jour des formules et casks.
+  - **Git** déjà installé (`xcode-select --install`) pour Oh My Zsh et les plugins Zsh.
+  - **Ghostty** et **JetBrainsMono Nerd Font** (installables via le profil `dev` ou `brew bundle --file=config/Brewfile`).
 
-## Outils et plugins installés
+---
 
-Avec `--apply`, le script [`scripts/setup-shell.sh`](scripts/setup-shell.sh) installe uniquement ce qui manque :
+## Guide de démarrage rapide
 
-| Outil / Plugin | Source | Usage |
-| --- | --- | --- |
-| `starship` | Homebrew | Invite de commande rapide avec contexte Git et palette Catppuccin Mocha |
-| `zoxide` | Homebrew | Navigation rapide entre dossiers fréquents (`z <dossier>`) |
-| `fzf` | Homebrew | Recherche floue dans l’historique (`Ctrl+R`) et les fichiers (`Ctrl+T`) |
-| `fd` | Homebrew | Remplaçant rapide de `find`, branché sur `fzf` (`Ctrl+T` / `Alt+C`) |
-| `eza` | Homebrew | Remplaçant moderne de `ls` avec icônes et statut Git (`ls`, `ll`, `la`, `lt`) |
-| `bat` | Homebrew | Remplaçant de `cat` avec coloration syntaxique |
-| `ripgrep` (`rg`) | Homebrew | Recherche de texte ultra rapide |
-| `git-delta` (`delta`) | Homebrew | Pager colorisé pour `git diff` / `git log` (activé via `GIT_PAGER`) |
-| `lazygit` (`lg`) | Homebrew | Interface visuelle dans le terminal pour Git |
-| `tlrc` (`tldr`) | Homebrew | Fiches d’exemples courts pour les commandes CLI |
-| `yazi` (`y`) | Homebrew | Gestionnaire de fichiers terminal avec changement de dossier via `y` |
-| `jq`, `poppler`, `sevenzip`, `ffmpeg`, `imagemagick` | Homebrew | Aperçus avancés dans Yazi (JSON, PDF, archives, vidéos, images) |
-| Flavors Yazi Catppuccin | `ya pkg add` | Thèmes officiels `catppuccin-mocha` (sombre) et `catppuccin-latte` (clair) |
-| Oh My Zsh | Git (`~/.oh-my-zsh`) | Gestion de Zsh et des plugins (`git`, `macos`, `extract`, `sudo`) |
-| `fzf-tab` | Git (`~/.oh-my-zsh/custom/plugins/`) | Menu de complétion `Tab` interactif avec `fzf` et aperçu `eza` |
-| `zsh-completions` | Git (`~/.oh-my-zsh/custom/plugins/`) | Définitions de complétion supplémentaires |
-| `zsh-autosuggestions` | Git (`~/.oh-my-zsh/custom/plugins/`) | Suggestions à partir de l’historique |
-| `zsh-syntax-highlighting` | Git (`~/.oh-my-zsh/custom/plugins/`) | Coloration syntaxique des commandes en temps réel |
-| `zsh-history-substring-search` | Git (`~/.oh-my-zsh/custom/plugins/`) | Recherche dans l’historique avec les flèches `↑` / `↓` |
+### Option A — Assistant interactif (recommandé)
 
-## Fichiers de configuration livrables
+```bash
+# 1. Lancer l'assistant en mode SIMULATION (défaut, aucune modification)
+bash mac-setup.sh
+
+# 2. Ou lancer directement le diagnostic complet (lecture seule)
+bash mac-setup.sh --status
+
+# 3. Une fois satisfait de la simulation, lancer en mode APPLICATION
+bash mac-setup.sh --apply
+```
+
+### Option B — Scripts individuels en ligne de commande
+
+```bash
+# 1. Diagnostic complet (lecture seule)
+bash scripts/setup-shell.sh --status
+
+# 2. Simulation du profil par défaut (terminal)
+bash scripts/setup-shell.sh
+
+# 3. Application réelle après relecture de la simulation
+bash scripts/setup-shell.sh --profile terminal --apply
+
+# 4. Optionnel : activer un journal persistant protégé (uniquement avec --apply)
+bash scripts/setup-shell.sh --profile terminal --apply --log
+```
+
+Une fois terminé, ouvre une nouvelle fenêtre Ghostty (ou exécute `exec zsh`).
+
+---
+
+## Profils disponibles
+
+| Profil | Contenu |
+| --- | --- |
+| `minimal` | Déploiement des fichiers de configuration uniquement (sans Homebrew ni Git) |
+| `terminal` *(défaut)* | 16 formules CLI (`config/Brewfile`) + Oh My Zsh + 5 plugins Zsh + flavors Yazi + configurations |
+| `dev` | Profil `terminal` + casks de base (`ghostty`, `font-jetbrains-mono-nerd-font`) |
+| `ia` | Outils IA facultatifs uniquement (`config/Brewfile.ia`) |
+| `apps` | Applications personnelles facultatives uniquement (`config/Brewfile.apps`) |
+| `complet` | `dev` + `ia` + `apps` (tous les composants) |
+| `personnalise` | Sélection interactive composant par composant |
+
+### Stratégies Homebrew (`--brew-mode`)
+
+- `manquants` *(défaut)* : installe uniquement les logiciels absents du groupe sélectionné (avec `HOMEBREW_NO_AUTO_UPDATE=1`).
+- `maj` : met à jour uniquement les logiciels du projet déjà installés et obsolètes (jamais l'ensemble du Mac).
+- `selection` : demande confirmation individuellement pour chaque logiciel manquant.
+- `ignorer` : n'exécute aucune action Homebrew.
+
+---
+
+## Liste complète des logiciels et plugins
+
+### Formules CLI (`config/Brewfile`)
+
+| Logiciel | Usage |
+| --- | --- |
+| `starship` | Invite de commande rapide avec contexte Git et palette Catppuccin |
+| `zoxide` | Navigation rapide entre dossiers fréquents (`z <dossier>`) |
+| `fzf` | Recherche floue dans l'historique (`Ctrl+R`) et les fichiers (`Ctrl+T`) |
+| `fd` | Remplaçant rapide de `find`, branché sur `fzf` |
+| `eza` | Remplaçant moderne de `ls` avec icônes et statut Git (`ls`, `ll`, `la`, `lt`) |
+| `bat` | Remplaçant de `cat` avec coloration syntaxique |
+| `ripgrep` (`rg`) | Recherche de texte rapide |
+| `git-delta` (`delta`) | Pager colorisé pour `git diff` / `git log` (via `GIT_PAGER`) |
+| `lazygit` (`lg`) | Interface visuelle terminal pour Git |
+| `tlrc` (`tldr`) | Fiches d'exemples courts pour les commandes CLI |
+| `yazi` (`y`) | Gestionnaire de fichiers terminal avec changement de dossier via `y` |
+| `jq`, `poppler`, `sevenzip`, `ffmpeg`, `imagemagick` | Aperçus avancés dans Yazi (JSON, PDF, archives, vidéos, images) |
+
+### Casks de base (`config/Brewfile`)
+
+- `ghostty` : émulateur de terminal GPU natif macOS.
+- `font-jetbrains-mono-nerd-font` : police avec icônes Nerd Font pour Starship et `eza`.
+
+### Groupes facultatifs
+
+- **[`config/Brewfile.ia`](config/Brewfile.ia)** : `antigravity-cli`, `claude-code`, `codex`.
+- **[`config/Brewfile.apps`](config/Brewfile.apps)** : `caskhub`, `droppy`, `fluidvoice`, `helium-browser`, `homebrew-app`, `peel`, `puremac`, `thaw`, `vorssaint`.
+
+Application manuelle directe via Homebrew Bundle si souhaité :
+
+```bash
+brew bundle check --file=config/Brewfile --verbose
+brew bundle --file=config/Brewfile --no-upgrade
+```
+
+### Plugins Zsh et thèmes Yazi
+
+| Composant | Source officielle | Destination | Rôle |
+| --- | --- | --- | --- |
+| Oh My Zsh | `https://github.com/ohmyzsh/ohmyzsh.git` | `~/.oh-my-zsh` | Cadre Zsh (`git`, `macos`, `extract`, `sudo`) |
+| `fzf-tab` | `https://github.com/Aloxaf/fzf-tab.git` | `~/.oh-my-zsh/custom/plugins/fzf-tab` | Complétion `Tab` interactive avec `fzf` et aperçu `eza` |
+| `zsh-completions` | `https://github.com/zsh-users/zsh-completions.git` | `~/.oh-my-zsh/custom/plugins/zsh-completions` | Définitions de complétion supplémentaires |
+| `zsh-autosuggestions` | `https://github.com/zsh-users/zsh-autosuggestions.git` | `~/.oh-my-zsh/custom/plugins/zsh-autosuggestions` | Suggestions depuis l'historique |
+| `zsh-syntax-highlighting` | `https://github.com/zsh-users/zsh-syntax-highlighting.git` | `~/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting` | Coloration syntaxique en temps réel |
+| `zsh-history-substring-search` | `https://github.com/zsh-users/zsh-history-substring-search.git` | `~/.oh-my-zsh/custom/plugins/zsh-history-substring-search` | Recherche dans l'historique avec `↑` / `↓` |
+| Flavors Yazi | `ya pkg add yazi-rs/flavors:catppuccin-{mocha,latte}` | `~/.config/yazi/flavors/` | Thèmes Catppuccin sombre et clair |
+
+---
+
+## Destinations des fichiers de configuration
 
 | Fichier dans le dépôt | Destination sur le Mac | Contenu |
 | --- | --- | --- |
-| [`config/zshrc`](config/zshrc) | `~/.zshrc` | Garde Homebrew sans doublon, Oh My Zsh, tous les plugins, détection clair/sombre macOS, alias `eza`/`bat`/`lg`, `delta`, `fzf`+`fd`, `yazi` (`y`), `zoxide`, Starship, hook `~/.zshrc.local` |
-| [`config/starship.toml`](config/starship.toml) | `~/.config/starship.toml` | Prompt Starship avec palette officielle Catppuccin Mocha (mode sombre) |
-| [`config/starship-latte.toml`](config/starship-latte.toml) | `~/.config/starship-latte.toml` | Prompt Starship avec palette officielle Catppuccin Latte (mode clair) |
-| [`config/ghostty-config`](config/ghostty-config) | `~/.config/ghostty/config` | Ta configuration Ghostty améliorée (`dark:Catppuccin Mocha,light:Catppuccin Latte`, 10 Mo de scrollback, compatibilité SSH, transparence, flou macOS, splits et raccourcis) |
-| [`config/yazi/yazi.toml`](config/yazi/yazi.toml) | `~/.config/yazi/yazi.toml` | Tri naturel, dossiers en premier, taille affichée, souris et réglages d’aperçu |
+| [`config/zshrc`](config/zshrc) | `~/.zshrc` | Homebrew (Apple Silicon/Intel), Oh My Zsh, plugins, détection clair/sombre, alias, `delta`, `fzf`+`fd`, `yazi`, `zoxide`, Starship, hook `~/.zshrc.local` |
+| [`config/starship.toml`](config/starship.toml) | `~/.config/starship.toml` | Prompt Starship Catppuccin Mocha (mode sombre) |
+| [`config/starship-latte.toml`](config/starship-latte.toml) | `~/.config/starship-latte.toml` | Prompt Starship Catppuccin Latte (mode clair) |
+| [`config/ghostty-config`](config/ghostty-config) | `~/.config/ghostty/config` | Configuration Ghostty (`dark:Catppuccin Mocha,light:Catppuccin Latte`, flou macOS, splits, raccourcis) |
+| [`config/yazi/yazi.toml`](config/yazi/yazi.toml) | `~/.config/yazi/yazi.toml` | Comportement et aperçus Yazi |
 | [`config/yazi/keymap.toml`](config/yazi/keymap.toml) | `~/.config/yazi/keymap.toml` | Raccourcis macOS (`Ctrl+P` Quick Look, `Ctrl+F` Finder, `Ctrl+G` lazygit) |
-| [`config/yazi/theme.toml`](config/yazi/theme.toml) | `~/.config/yazi/theme.toml` | Sélection automatique des flavors `catppuccin-mocha` (sombre) et `catppuccin-latte` (clair) |
-| [`config/bat/config`](config/bat/config) | `~/.config/bat/config` | Thème `ansi` (suit Mocha/Latte de Ghostty), numéros de ligne, marqueurs Git et italique |
+| [`config/yazi/theme.toml`](config/yazi/theme.toml) | `~/.config/yazi/theme.toml` | Sélection automatique Mocha / Latte |
+| [`config/bat/config`](config/bat/config) | `~/.config/bat/config` | Thème `ansi`, numéros de ligne, marqueurs Git |
 
-## Mode d’emploi
+### Préserver tes réglages personnels (`~/.zshrc.local`)
 
-### 1. Diagnostic (lecture seule)
-
-Pour vérifier quels outils, plugins et fichiers sont déjà présents :
-
-```bash
-bash scripts/setup-shell.sh --status
-```
-
-### 2. Simulation (comportement par défaut)
-
-Sans option (ou avec `--dry-run`), le script affiche exactement ce qu’il ferait sans rien modifier :
-
-```bash
-bash scripts/setup-shell.sh
-# ou explicitement :
-bash scripts/setup-shell.sh --dry-run
-```
-
-### 3. Application réelle
-
-Après avoir relu le bilan de simulation :
-
-```bash
-bash scripts/setup-shell.sh --apply
-```
-
-Le script sauvegarde automatiquement les fichiers existants dans un dossier horodaté `~/.mac-setup-backups/shell-YYYYMMDD_HHMMSS/` avant de copier les nouvelles configurations.
-
-Une fois terminé, ouvre une nouvelle fenêtre Ghostty (ou lance `exec zsh`).
-
-### 4. Préserver tes réglages personnels (`~/.zshrc.local`) vs réglages durables
-
-- **Réglages privés ou propres à un seul Mac** (clés API, `PATH` spécifique à un projet) : place-les dans `~/.zshrc.local`, chargé automatiquement à la fin de `~/.zshrc` et jamais écrasé par le script.
-- **Réglages durables** (alias, prompt Starship, raccourcis Ghostty/Yazi) : modifie les fichiers dans `config/` de ce dépôt, relance `bash scripts/setup-shell.sh --apply`, puis commit sur GitHub.
-
-### 5. Mettre à jour les outils et plugins plus tard
-
-Pour mettre à jour les formules Homebrew du setup, Oh My Zsh, les 5 plugins Zsh et les flavors Yazi :
-
-```bash
-bash scripts/update-shell.sh           # simulation (défaut)
-bash scripts/update-shell.sh --apply   # mise à jour réelle
-```
-
-### 6. Réinstaller sur un nouveau Mac avec `config/Brewfile`
-
-Le fichier [`config/Brewfile`](config/Brewfile) rassemble Ghostty, JetBrainsMono Nerd Font et les 16 formules CLI (et tu peux y ajouter tes autres applications macOS) :
-
-```bash
-brew bundle check --file=config/Brewfile --verbose   # vérification
-brew bundle --file=config/Brewfile                   # installation
-```
+- Si un `~/.zshrc` personnalisé est détecté, `setup-shell.sh` **détecte automatiquement** les références à NVM, Node.js, Python, Pyenv, Conda, Homebrew, SDKMAN, Android SDK, Cargo, Go et `PATH` sans exécuter le fichier, puis propose : **1. Conserver (défaut)**, **2. Comparer (secrets masqués)**, **3. Sauvegarder et remplacer**, **4. Annuler**.
+- **`~/.zshrc.local`** n'est jamais écrasé et est sourcé automatiquement en fin de `~/.zshrc`.
 
 ### Note sur Ghostty sous macOS
 
-Ghostty lit `~/.config/ghostty/config`, mais donne la priorité à `~/Library/Application Support/com.mitchellh.ghostty/config` si ce fichier existe. Le script te préviendra s’il le détecte.
+Ghostty lit `~/.config/ghostty/config`, mais donne la priorité à `~/Library/Application Support/com.mitchellh.ghostty/config` s'il existe. Le diagnostic te préviendra automatiquement s'il détecte ce fichier.
 
-Pour vérifier les thèmes intégrés disponibles dans ta version de Ghostty :
+---
 
-```bash
-ghostty +list-themes
-```
-
-## Retour arrière
-
-Pour annuler le déploiement des fichiers de configuration et restaurer la dernière sauvegarde horodatée :
+## Commandes de maintenance et de sauvegarde
 
 ```bash
-# 1. Simuler la restauration (défaut)
+# Vérifier les mises à jour disponibles (simulation)
+bash scripts/update-shell.sh --check
+
+# Appliquer les mises à jour (outils du projet, Oh My Zsh, plugins vérifiés, Yazi)
+bash scripts/update-shell.sh --apply
+
+# Créer une sauvegarde complète sans rien modifier
+bash scripts/setup-shell.sh --backup-only --apply
+
+# Lister les sauvegardes disponibles
+bash rollback/rollback-shell.sh --list
+
+# Vérifier l'intégrité d'une sauvegarde (lecture seule)
+bash rollback/rollback-shell.sh --verify
+
+# Simuler une restauration complète ou sélective
 bash rollback/rollback-shell.sh
+bash rollback/rollback-shell.sh --only .zshrc
 
-# 2. Appliquer la restauration
+# Appliquer la restauration
 bash rollback/rollback-shell.sh --apply
 ```
 
-Pour cibler une sauvegarde précise :
+---
 
-```bash
-bash rollback/rollback-shell.sh --backup "$HOME/.mac-setup-backups/shell-YYYYMMDD_HHMMSS" --apply
-```
+## Documentation complémentaire
 
-Le retour arrière ne désinstalle pas automatiquement les formules Homebrew ni Oh My Zsh. Si tu souhaites aussi les retirer manuellement :
-
-```bash
-brew uninstall starship zoxide fzf eza bat ripgrep fd git-delta lazygit tlrc yazi jq poppler sevenzip ffmpeg imagemagick
-# Et, après vérification : supprimer le dossier ~/.oh-my-zsh
-```
+- [`docs/securite-et-limites.md`](docs/securite-et-limites.md) — Mécanismes de sécurité, verrouillage, provenance Git, effets indirects Homebrew et limites du retour arrière.
+- [`docs/recuperation-urgence.md`](docs/recuperation-urgence.md) — Procédure de récupération d'urgence si Zsh ne démarre plus et guide de dépannage.
+- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable et tableau des 30 tests.
+- [`docs/etat-du-projet.md`](docs/etat-du-projet.md) — État actuel du projet, correctifs appliqués, validations réalisées et restantes.

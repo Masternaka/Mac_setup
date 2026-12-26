@@ -1,0 +1,10 @@
+# --- Navigateur et applications macOS (casks) ---
+cask "caskhub"
+cask "droppy"
+cask "fluidvoice"
+cask "helium-browser"
+cask "homebrew-app"
+cask "peel"
+cask "puremac"
+cask "thaw"
+cask "vorssaint"

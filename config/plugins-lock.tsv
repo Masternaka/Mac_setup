@@ -1,0 +1,21 @@
+# ==============================================================================
+# Verrouillage facultatif des révisions Git — Mac_setup
+# ==============================================================================
+# Ce fichier permet, si tu le souhaites, de verrouiller un ou plusieurs dépôts
+# (Oh My Zsh ou plugins Zsh) sur un commit SHA-1 précis (40 caractères hexadécimaux).
+#
+# Format : <nom_du_depot><TAB><sha1_40_caracteres>
+#
+# Par défaut, aucune révision n'est verrouillée afin de ne jamais imposer de
+# commit arbitraire ou inventé. Pour verrouiller une révision vérifiée par toi
+# après installation, relève son SHA avec :
+#   git -C ~/.oh-my-zsh rev-parse HEAD
+#   git -C ~/.oh-my-zsh/custom/plugins/<nom> rev-parse HEAD
+# puis décommente et complète la ligne correspondante :
+#
+# oh-my-zsh	<sha1_40_caracteres>
+# fzf-tab	<sha1_40_caracteres>
+# zsh-completions	<sha1_40_caracteres>
+# zsh-autosuggestions	<sha1_40_caracteres>
+# zsh-syntax-highlighting	<sha1_40_caracteres>
+# zsh-history-substring-search	<sha1_40_caracteres>

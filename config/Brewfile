@@ -1,7 +1,6 @@
 # ==============================================================================
 # Brewfile — Mac_setup
-# Objectif : Lister les outils CLI, le terminal, la police et tes applications
-#            macOS installées via Homebrew pour reconstruire facilement un Mac.
+# Objectif : Lister les outils CLI, le terminal et la police du projet.
 #
 # Vérification (lecture seule) :
 #   brew bundle check --file=config/Brewfile --verbose
@@ -33,19 +32,3 @@ brew "poppler"
 brew "sevenzip"
 brew "ffmpeg"
 brew "imagemagick"
-
-# --- Outils IA & développement (casks) ---
-cask "antigravity-cli"
-cask "claude-code"
-cask "codex"
-
-# --- Navigateur et applications macOS (casks) ---
-cask "caskhub"
-cask "droppy"
-cask "fluidvoice"
-cask "helium-browser"
-cask "homebrew-app"
-cask "peel"
-cask "puremac"
-cask "thaw"
-cask "vorssaint"

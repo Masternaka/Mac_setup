@@ -1,0 +1,4 @@
+# --- Outils IA & développement (casks) ---
+cask "antigravity-cli"
+cask "claude-code"
+cask "codex"

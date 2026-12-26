@@ -1,5 +1,6 @@
 # ==============================================================================
 # Configuration Zsh — Mac_setup
+# MAC_SETUP_MANAGED: true
 # Destination prévue : ~/.zshrc
 # Application manuelle : cp config/zshrc ~/.zshrc
 # Ou via le script    : bash scripts/setup-shell.sh --apply

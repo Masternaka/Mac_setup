@@ -1,97 +1,99 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script      : rollback-shell.sh
-# Objectif    : Restaurer les fichiers de configuration (~/.zshrc,
-#               ~/.config/starship.toml, ~/.config/starship-latte.toml,
-#               ~/.config/ghostty/config, ~/.config/yazi/*, ~/.config/bat/config)
-#               à partir d'une sauvegarde créée par scripts/setup-shell.sh.
+# Objectif    : Vérifier, lister et restaurer les fichiers de configuration à
+#               partir d'une sauvegarde créée par scripts/setup-shell.sh.
 #
 # Cible       : macOS (Apple Silicon et Intel), compatible Bash 3.2+.
 # Prérequis   : Un dossier de sauvegarde horodaté dans ~/.mac-setup-backups/
-#               contenant un fichier manifest.tsv.
+#               contenant un fichier manifest.tsv (v2, v1 ou v0 compatible).
 #
 # Options     :
-#   --dry-run            Mode simulation par défaut (affiche les actions sans rien modifier)
+#   --dry-run            Mode simulation par défaut (aucune modification)
 #   --apply              Applique réellement la restauration
-#   --backup <chemin>    Spécifie un dossier de sauvegarde précis (défaut : le plus récent)
+#   --backup <chemin>    Spécifie un dossier de sauvegarde précis (défaut : dernier)
+#   --list               Liste les sauvegardes disponibles (lecture seule)
+#   --verify             Vérifie l'intégrité d'une sauvegarde sans restaurer
+#   --only <relatif>     Restauration sélective d'un fichier géré (répétable)
+#   --log                Active un journal persistant (uniquement avec --apply)
 #   -h, --help           Affiche cette aide
 #
 # Effets sur le système (uniquement avec --apply) :
-#   - Restaure chaque fichier marqué "existant" dans manifest.tsv depuis la sauvegarde
-#   - Retire chaque fichier marqué "nouveau" (créé par setup-shell.sh), uniquement
-#     s'il se situe sous $HOME
-#   - Ne désinstalle pas les formules Homebrew ni ~/.oh-my-zsh
+#   - Verrouille l'opération contre les exécutions simultanées
+#   - Crée une copie de secours horodatée des fichiers présents avant modification
+#   - Restaure chaque fichier marqué "existant" depuis la sauvegarde vérifiée
+#   - Retire chaque fichier marqué "nouveau" uniquement s'il n'a pas été modifié
+#     (ou après confirmation explicite RESTAURER)
+#   - Ne supprime jamais les anciennes sauvegardes
+#   - Ne désinstalle jamais automatiquement les formules Homebrew ni ~/.oh-my-zsh
 # ==============================================================================
 
 set -euo pipefail
 
-# --- Constantes ---
-BACKUP_ROOT="$HOME/.mac-setup-backups"
-TARGET_BACKUP=""
+# --- Constantes et chemins ---
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+CONFIG_DIR="$PROJECT_DIR/config"
 
-# --- Modes d'exécution ---
+BACKUP_ROOT="$HOME/.mac-setup-backups"
+OH_MY_ZSH_DIR="$HOME/.oh-my-zsh"
+ZSH_CUSTOM_DIR="${ZSH_CUSTOM:-$OH_MY_ZSH_DIR/custom}"
+YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
+
+# --- Chargement des bibliothèques ---
+source "$PROJECT_DIR/scripts/lib/commun.inc"
+source "$PROJECT_DIR/scripts/lib/verrou.inc"
+source "$PROJECT_DIR/scripts/lib/inventaire.inc"
+source "$PROJECT_DIR/scripts/lib/sauvegarde.inc"
+
+# --- Modes et options ---
 DRY_RUN=1
 SEEN_DRY_RUN=0
 SEEN_APPLY=0
+MODE_LIST=0
+MODE_VERIFY=0
+TARGET_BACKUP=""
+ONLY_FILES=()
 
-# --- Couleurs (désactivées hors terminal) ---
-if [[ -t 1 ]]; then
-  C_RESET=$'\033[0m'
-  C_BLUE=$'\033[0;34m'
-  C_GREEN=$'\033[0;32m'
-  C_YELLOW=$'\033[0;33m'
-  C_RED=$'\033[0;31m'
-else
-  C_RESET=""
-  C_BLUE=""
-  C_GREEN=""
-  C_YELLOW=""
-  C_RED=""
-fi
-
-# --- Journalisation ---
-log_info() {
-  printf '%s[INFO]%s %s\n' "$C_BLUE" "$C_RESET" "$*"
-}
-
-log_ok() {
-  printf '%s[OK]%s %s\n' "$C_GREEN" "$C_RESET" "$*"
-}
-
-log_warn() {
-  printf '%s[WARN]%s %s\n' "$C_YELLOW" "$C_RESET" "$*"
-}
-
-log_error() {
-  printf '%s[ERREUR]%s %s\n' "$C_RED" "$C_RESET" "$*" >&2
-}
-
-# --- Enveloppe d'exécution ---
-run() {
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    log_info "[SIMULATION] $*"
-  else
-    "$@"
-  fi
-}
+# --- Plan de restauration ---
+N=0
+IGNORES=0
+CONFLITS=0
+RESTAURES=0
+RETIRES=0
+CHEMINS=()
+ACTUELS=()
+ORIGINAUX=()
+PERMISSIONS_ORIG=()
 
 # --- Aide ---
 usage() {
   cat <<'EOF'
 Usage : bash rollback/rollback-shell.sh [OPTIONS]
 
-Restaure les fichiers de configuration sauvegardés par scripts/setup-shell.sh.
-Par défaut, le script s'exécute en mode simulation (--dry-run) et ne modifie rien.
+Vérifie, liste ou restaure les fichiers de configuration sauvegardés par
+scripts/setup-shell.sh. Par défaut, s'exécute en mode simulation (--dry-run).
+
+Les conflits (fichiers modifiés après déploiement ou format sans empreinte)
+exigent une confirmation interactive (saisie de RESTAURER) avec --apply.
+Une copie de secours est toujours créée avant toute modification.
 
 Options :
   --dry-run            Affiche les actions prévues sans rien modifier (défaut)
   --apply              Applique réellement la restauration
-  --backup <chemin>    Dossier de sauvegarde à restaurer (défaut : le plus récent)
+  --backup <chemin>    Dossier de sauvegarde ciblé (défaut : le plus récent)
+  --list               Liste les sauvegardes disponibles (lecture seule)
+  --verify             Vérifie l'intégrité d'une sauvegarde sans restaurer
+  --only <relatif>     Restaure uniquement le chemin relatif indiqué (ex: .zshrc)
+                       Peut être répété plusieurs fois
+  --log                Active un journal persistant (uniquement avec --apply)
   -h, --help           Affiche cette aide
 
 Exemples :
+  bash rollback/rollback-shell.sh --list
+  bash rollback/rollback-shell.sh --verify
   bash rollback/rollback-shell.sh
-  bash rollback/rollback-shell.sh --apply
+  bash rollback/rollback-shell.sh --only .zshrc --apply
   bash rollback/rollback-shell.sh --backup "$HOME/.mac-setup-backups/shell-20261211_154500" --apply
 EOF
 }
@@ -108,22 +110,43 @@ parse_args() {
         SEEN_APPLY=1
         DRY_RUN=0
         ;;
+      --list)
+        MODE_LIST=1
+        ;;
+      --verify)
+        MODE_VERIFY=1
+        ;;
+      --log)
+        ENABLE_LOG=1
+        ;;
       --backup)
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           log_error "L'option --backup attend un chemin de dossier."
-          exit 2
+          exit "$EXIT_USAGE"
         fi
         TARGET_BACKUP="$2"
         shift
         ;;
+      --only)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          log_error "L'option --only attend un chemin relatif (ex: .zshrc)."
+          exit "$EXIT_USAGE"
+        fi
+        if ! est_config_geree "$2"; then
+          log_error "Chemin non géré pour --only : $2"
+          exit "$EXIT_USAGE"
+        fi
+        ONLY_FILES+=("$2")
+        shift
+        ;;
       -h|--help)
         usage
-        exit 0
+        exit "$EXIT_OK"
         ;;
       *)
         log_error "Option inconnue : $1"
         usage >&2
-        exit 2
+        exit "$EXIT_USAGE"
         ;;
     esac
     shift
@@ -131,8 +154,28 @@ parse_args() {
 
   if [[ "$SEEN_DRY_RUN" -eq 1 && "$SEEN_APPLY" -eq 1 ]]; then
     log_error "Les options --dry-run et --apply sont incompatibles."
-    exit 2
+    exit "$EXIT_USAGE"
   fi
+
+  if [[ ( "$MODE_LIST" -eq 1 || "$MODE_VERIFY" -eq 1 ) && "$SEEN_APPLY" -eq 1 ]]; then
+    log_error "Les options --list et --verify sont incompatibles avec --apply."
+    exit "$EXIT_USAGE"
+  fi
+}
+
+est_selectionne_only() {
+  local rel="$1"
+  local count="${#ONLY_FILES[@]}"
+  if [[ "$count" -eq 0 ]]; then
+    return 0
+  fi
+  local i
+  for ((i = 0; i < count; i++)); do
+    if [[ "${ONLY_FILES[i]}" == "$rel" ]]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 # --- Sélection de la sauvegarde ---
@@ -140,150 +183,255 @@ resolve_backup_dir() {
   if [[ -z "$TARGET_BACKUP" ]]; then
     if [[ ! -d "$BACKUP_ROOT" ]]; then
       log_error "Aucun dossier de sauvegarde trouvé dans $BACKUP_ROOT."
-      exit 1
+      exit "$EXIT_ERR"
     fi
 
-    local latest=""
-    local candidate
+    local latest="" candidate
     for candidate in "$BACKUP_ROOT"/shell-*; do
-      if [[ -d "$candidate" ]]; then
+      if [[ -d "$candidate" && ! -L "$candidate" ]]; then
         latest="$candidate"
       fi
     done
 
     if [[ -z "$latest" ]]; then
       log_error "Aucune sauvegarde shell-* trouvée dans $BACKUP_ROOT."
-      exit 1
+      exit "$EXIT_ERR"
     fi
     TARGET_BACKUP="$latest"
   fi
 
-  if [[ ! -d "$TARGET_BACKUP" ]]; then
-    log_error "Dossier de sauvegarde introuvable : $TARGET_BACKUP"
-    exit 1
+  if [[ -L "$TARGET_BACKUP" ]]; then
+    arreter "Dossier de sauvegarde lié refusé : $TARGET_BACKUP"
   fi
 
-  if [[ ! -f "$TARGET_BACKUP/manifest.tsv" ]]; then
-    log_error "Fichier manifest.tsv introuvable dans : $TARGET_BACKUP"
-    exit 1
+  if [[ ! -d "$TARGET_BACKUP" ]]; then
+    log_error "Dossier de sauvegarde introuvable : $TARGET_BACKUP"
+    exit "$EXIT_ERR"
+  fi
+
+  if [[ ! -f "$TARGET_BACKUP/manifest.tsv" || -L "$TARGET_BACKUP/manifest.tsv" ]]; then
+    log_error "Fichier manifest.tsv introuvable ou invalide dans : $TARGET_BACKUP"
+    exit "$EXIT_ERR"
   fi
 
   log_info "Sauvegarde sélectionnée : $TARGET_BACKUP"
 }
 
-# --- Restauration ---
-restore_from_manifest() {
-  if [[ -z "${HOME:-}" || ! -d "$HOME" ]]; then
-    log_error "Variable HOME invalide ou dossier utilisateur introuvable."
-    exit 1
-  fi
-
+# Validation complète avant la moindre écriture (supporte v2, v1 et v0).
+preparer_plan() {
   local manifest="$TARGET_BACKUP/manifest.tsv"
-  local line_num=0
-  local etat rel_path dest
+  local sceau="$TARGET_BACKUP/manifest.sha256"
+  local entete ligne version etat rel dest perms avant apres original actuel attendu somme
+  local format_ver=0 vus="|" format_hash='^(fichier|lien)-[0-9a-f]{64}$'
 
-  while IFS=$'\t' read -r etat rel_path dest; do
-    line_num=$((line_num + 1))
-    if [[ "$line_num" -eq 1 && "$etat" == "etat" ]]; then
-      continue
-    fi
+  [[ -r "$manifest" ]] || arreter "Manifeste illisible : $manifest"
 
-    if [[ -z "$etat" || -z "$rel_path" || -z "$dest" ]]; then
-      log_warn "Ligne $line_num ignorée (incomplète)."
-      continue
-    fi
-
-    case "$rel_path" in
-      /*|*../*|*/..|..)
-        log_error "Chemin relatif invalide dans manifest.tsv (ligne $line_num) : $rel_path"
-        exit 1
+  {
+    IFS= read -r entete || arreter "Manifeste vide."
+    case "$entete" in
+      $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie')
+        format_ver=2
+        [[ -f "$sceau" && ! -L "$sceau" ]] || arreter "Sauvegarde incomplète : empreinte du manifeste absente (manifest.sha256)."
+        somme="$(empreinte "$manifest")"
+        [[ "$somme" == "$(< "$sceau")" ]] || arreter "Manifeste altéré ou corrompu (empreinte SHA-256 non conforme)."
+        log_ok "Manifeste v2 vérifié (empreinte SHA-256 valide)."
         ;;
-    esac
-
-    case "$dest" in
-      *../*|*/..|..|*/)
-        log_error "Destination invalide dans manifest.tsv (ligne $line_num) : $dest"
-        exit 1
+      $'etat\trelatif\tdestination\tavant\tdeploie')
+        format_ver=1
+        [[ -f "$sceau" && ! -L "$sceau" ]] || arreter "Sauvegarde incomplète : empreinte du manifeste absente (manifest.sha256)."
+        somme="$(empreinte "$manifest")"
+        [[ "$somme" == "$(< "$sceau")" ]] || arreter "Manifeste altéré ou corrompu (empreinte SHA-256 non conforme)."
+        log_ok "Manifeste v1 vérifié (empreinte SHA-256 valide)."
         ;;
-      "$HOME"/*) ;;
+      $'etat\trelatif\tdestination')
+        format_ver=0
+        [[ ! -e "$sceau" ]] || arreter "Format de sauvegarde incohérent (manifeste v0 avec sceau présent)."
+        log_warn "Ancien manifeste v0 sans empreintes : vérification du contenu limitée."
+        ;;
       *)
-        log_error "Destination hors de \$HOME refusée par sécurité : $dest"
-        exit 1
+        arreter "Format de manifeste inconnu ou corrompu."
         ;;
     esac
 
-    if [[ -d "$dest" && ! -L "$dest" ]]; then
-      log_error "La destination est un dossier alors qu'un fichier est attendu : $dest"
-      exit 1
-    fi
+    while IFS= read -r ligne || [[ -n "$ligne" ]]; do
+      [[ -z "$ligne" ]] && continue
+      version="" etat="" rel="" dest="" perms="" avant="" apres=""
+      if [[ "$format_ver" -eq 2 ]]; then
+        IFS=$'\t' read -r version etat rel dest perms avant apres <<< "$ligne"
+        [[ "$version" == "2" ]] || arreter "Version de ligne invalide dans le manifeste : $version"
+      elif [[ "$format_ver" -eq 1 ]]; then
+        IFS=$'\t' read -r etat rel dest avant apres <<< "$ligne"
+      else
+        IFS=$'\t' read -r etat rel dest <<< "$ligne"
+      fi
 
-    if [[ "$etat" == "existant" ]]; then
-      local saved_file="$TARGET_BACKUP/fichiers/$rel_path"
-      if [[ ! -e "$saved_file" && ! -L "$saved_file" ]]; then
-        log_warn "Fichier sauvegardé introuvable, ignoré : $saved_file"
+      if ! est_config_geree "$rel"; then
+        arreter "Chemin non géré dans le manifeste : $rel"
+      fi
+      [[ "$dest" == "$HOME/$rel" && "$vus" != *"|$rel|"* ]] || arreter "Destination incorrecte ou répétée : $dest"
+      vus="${vus}${rel}|"
+
+      if [[ "$format_ver" -eq 2 ]]; then
+        attendu="$version"$'\t'"$etat"$'\t'"$rel"$'\t'"$dest"$'\t'"$perms"$'\t'"$avant"$'\t'"$apres"
+        [[ "$apres" == "absent" || "$apres" =~ $format_hash ]] || arreter "Empreinte de déploiement invalide : $rel"
+      elif [[ "$format_ver" -eq 1 ]]; then
+        attendu="$etat"$'\t'"$rel"$'\t'"$dest"$'\t'"$avant"$'\t'"$apres"
+        [[ "$apres" =~ ^fichier-[0-9a-f]{64}$ ]] || arreter "Empreinte de déploiement invalide : $rel"
+      else
+        attendu="$etat"$'\t'"$rel"$'\t'"$dest"
+      fi
+      [[ "$ligne" == "$attendu" ]] || arreter "Ligne de manifeste mal formée : $rel"
+
+      verifier_parents "$dest"
+
+      case "$etat" in
+        existant)
+          original="$TARGET_BACKUP/fichiers/$rel"
+          verifier_parents "$original"
+          somme="$(empreinte "$original")"
+          [[ "$somme" =~ $format_hash ]] || arreter "Fichier original manquant dans la sauvegarde : $rel"
+          ;;
+        nouveau)
+          somme="absent"
+          ;;
+        *)
+          arreter "État inconnu dans le manifeste : $etat"
+          ;;
+      esac
+
+      if [[ "$format_ver" -ge 1 && "$somme" != "$avant" ]]; then
+        arreter "Original corrompu dans la sauvegarde (empreinte non conforme) : $rel"
+      fi
+
+      # Filtrage sélectif (--only) après validation intégrale de la sauvegarde
+      if ! est_selectionne_only "$rel"; then
+        RPT_IGNORED=$((RPT_IGNORED + 1))
         continue
       fi
 
-      local dest_parent
-      dest_parent="$(dirname "$dest")"
-      if [[ ! -d "$dest_parent" ]]; then
-        run mkdir -p "$dest_parent"
+      actuel="$(empreinte "$dest")"
+      if [[ "$actuel" == "$somme" ]]; then
+        log_ok "Déjà conforme à la sauvegarde : $dest"
+        IGNORES=$((IGNORES + 1))
+        RPT_CONFIGS_OK=$((RPT_CONFIGS_OK + 1))
+        continue
       fi
 
-      if [[ -L "$dest" ]]; then
-        log_info "Suppression du lien symbolique existant : $dest"
-        run unlink "$dest"
-      elif [[ -L "$saved_file" && -f "$dest" ]]; then
-        log_info "Remplacement du fichier par le lien sauvegardé : $dest"
-        run rm "$dest"
+      if [[ "$format_ver" -eq 0 || "$actuel" != "$apres" ]]; then
+        log_warn "Conflit détecté (modifié depuis le déploiement ou non vérifiable) : $dest"
+        CONFLITS=$((CONFLITS + 1))
       fi
 
-      log_info "Restauration : $saved_file -> $dest"
-      run cp -pP "$saved_file" "$dest"
+      CHEMINS[N]="$rel"
+      ACTUELS[N]="$actuel"
+      ORIGINAUX[N]="$somme"
+      PERMISSIONS_ORIG[N]="$perms"
+      N=$((N + 1))
+    done
+  } < "$manifest"
 
-    elif [[ "$etat" == "nouveau" ]]; then
-      if [[ -L "$dest" ]]; then
-        log_info "Suppression du lien créé par setup-shell.sh : $dest"
-        run unlink "$dest"
-      elif [[ -f "$dest" ]]; then
-        log_info "Suppression du fichier créé par setup-shell.sh : $dest"
-        run rm "$dest"
-      else
-        log_ok "Déjà absent : $dest"
-      fi
-
-    else
-      log_warn "État inconnu à la ligne $line_num : $etat"
-    fi
-  done < "$manifest"
-}
-
-# --- Bilan ---
-print_summary() {
-  echo ""
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    log_info "=== Fin de la simulation (aucune modification effectuée) ==="
-    log_info "Pour restaurer réellement : bash rollback/rollback-shell.sh --backup \"$TARGET_BACKUP\" --apply"
-  else
-    log_ok "=== Restauration terminée ==="
-    log_info "La sauvegarde est conservée dans : $TARGET_BACKUP"
-    log_info "Note : les formules Homebrew et ~/.oh-my-zsh ne sont pas désinstallés automatiquement."
+  if [[ $((N + IGNORES + RPT_IGNORED)) -eq 0 ]]; then
+    arreter "Manifeste sans aucun fichier."
   fi
 }
 
-# --- Point d'entrée ---
+restaurer() {
+  local i rel dest actuel reponse secours
+  if [[ "$N" -eq 0 ]]; then
+    log_ok "Aucun fichier à modifier."
+    return 0
+  fi
+
+  if [[ "$CONFLITS" -gt 0 && "$DRY_RUN" -eq 0 ]]; then
+    log_warn "$CONFLITS conflit(s) détecté(s). Les fichiers modifiés manuellement ne sont jamais supprimés sans ton accord."
+    log_warn "Saisis exactement RESTAURER pour confirmer, ou autre chose pour annuler :"
+    if ! reponse="$(lire_reponse '  Confirmation : ')" || [[ "$reponse" != "RESTAURER" ]]; then
+      log_warn "Restauration annulée par l'utilisateur."
+      afficher_rapport_final "Restauration annulée"
+      exit "$EXIT_CANCEL"
+    fi
+  fi
+
+  secours="$BACKUP_ROOT/avant-retour-$(date +%Y%m%d_%H%M%S)-$$"
+  run mkdir -p -m 700 "$BACKUP_ROOT"
+  run mkdir -m 700 "$secours"
+  log_info "Copie de secours des fichiers actuels : $secours"
+
+  for ((i = 0; i < N; i++)); do
+    rel="${CHEMINS[i]}"
+    if [[ "${ACTUELS[i]}" != "absent" ]]; then
+      copier_et_verifier "$HOME/$rel" "$secours/$rel" "${ACTUELS[i]}"
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        RPT_BACKUPS_PLANNED=$((RPT_BACKUPS_PLANNED + 1))
+      else
+        RPT_BACKUPS_DONE=$((RPT_BACKUPS_DONE + 1))
+      fi
+    fi
+  done
+
+  for ((i = 0; i < N; i++)); do
+    rel="${CHEMINS[i]}"
+    dest="$HOME/$rel"
+    verifier_parents "$dest"
+    actuel="$(empreinte "$dest")"
+    [[ "$actuel" == "${ACTUELS[i]}" ]] || arreter "Modification concurrente détectée sur : $dest"
+    if [[ "${ORIGINAUX[i]}" == "absent" ]]; then
+      run unlink -- "$dest"
+      RETIRES=$((RETIRES + 1))
+    else
+      remplacer "$TARGET_BACKUP/fichiers/$rel" "$dest" "$actuel" "${ORIGINAUX[i]}"
+      if [[ "$DRY_RUN" -eq 0 && -n "${PERMISSIONS_ORIG[i]}" && "${PERMISSIONS_ORIG[i]}" =~ ^[0-7]{3,4}$ && ! -L "$dest" ]]; then
+        chmod "${PERMISSIONS_ORIG[i]}" "$dest" 2>/dev/null || true
+      fi
+      RESTAURES=$((RESTAURES + 1))
+    fi
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      RPT_CONFIGS_TO_DEPLOY=$((RPT_CONFIGS_TO_DEPLOY + 1))
+    else
+      RPT_CONFIGS_DEPLOYED=$((RPT_CONFIGS_DEPLOYED + 1))
+    fi
+  done
+}
+
 main() {
   parse_args "$@"
+  verifier_contexte
+
+  if [[ "$MODE_LIST" -eq 1 ]]; then
+    log_info "=== Sauvegardes disponibles ==="
+    lister_sauvegardes
+    exit "$EXIT_OK"
+  fi
+
+  resolve_backup_dir
+
+  if [[ "$MODE_VERIFY" -eq 1 ]]; then
+    log_info "=== Vérification d'intégrité (lecture seule) ==="
+    preparer_plan
+    log_ok "Sauvegarde intègre : $TARGET_BACKUP"
+    log_info "Fichiers à restaurer/retirer : $N | Déjà conformes : $IGNORES | Conflits actuels : $CONFLITS"
+    exit "$EXIT_OK"
+  fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log_info "Mode SIMULATION actif (--dry-run par défaut). Aucune modification ne sera effectuée."
   else
     log_info "Mode APPLICATION actif (--apply)."
+    acquerir_verrou "rollback-shell"
+    init_log_file "rollback-shell"
   fi
 
-  resolve_backup_dir
-  restore_from_manifest
-  print_summary
+  preparer_plan
+  restaurer
+
+  log_info "Restaurations : $RESTAURES | Retraits : $RETIRES | Déjà conformes : $IGNORES | Conflits : $CONFLITS"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    afficher_rapport_final "Simulation de restauration réussie"
+    log_info "Pour appliquer réellement : bash rollback/rollback-shell.sh --backup \"$TARGET_BACKUP\" --apply"
+  else
+    afficher_rapport_final "Restauration terminée avec succès"
+  fi
+  exit "$EXIT_OK"
 }
 
 main "$@"
