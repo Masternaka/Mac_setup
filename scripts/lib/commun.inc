@@ -193,7 +193,7 @@ afficher_rapport_final() {
 
   local fin duree
   fin="$(date +%s)"
-  duree="$(formater_duree $((fin - START_EPOCH)))"
+  duree="$(formater_duree "$((fin - START_EPOCH))")"
 
   echo ""
   printf '%s%s%s\n' "$C_BOLD" "$(ligne_horizontale '═')" "$C_RESET"

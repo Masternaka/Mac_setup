@@ -42,13 +42,17 @@ OH_MY_ZSH_DIR="$HOME/.oh-my-zsh"
 ZSH_CUSTOM_DIR="${ZSH_CUSTOM:-$OH_MY_ZSH_DIR/custom}"
 BACKUP_ROOT="$HOME/.mac-setup-backups"
 YAZI_PACKAGE_FILE="$HOME/.config/yazi/package.toml"
-YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
 
 # --- Chargement des bibliothèques ---
+# shellcheck source=scripts/lib/commun.inc
 source "$SCRIPT_DIR/lib/commun.inc"
+# shellcheck source=scripts/lib/verrou.inc
 source "$SCRIPT_DIR/lib/verrou.inc"
+# shellcheck source=scripts/lib/inventaire.inc
 source "$SCRIPT_DIR/lib/inventaire.inc"
+# shellcheck source=scripts/lib/homebrew.inc
 source "$SCRIPT_DIR/lib/homebrew.inc"
+# shellcheck source=scripts/lib/git-plugins.inc
 source "$SCRIPT_DIR/lib/git-plugins.inc"
 
 # --- Modes et options ---
@@ -192,16 +196,16 @@ update_brew_section() {
   fi
 
   local erreurs=0
-  traiter_brewfile "$CONFIG_DIR/Brewfile" "maj" 0 || erreurs=$((erreurs + 1))
+  traiter_brewfile "$CONFIG_DIR/Brewfile" "maj" 1 0 || erreurs=$((erreurs + 1))
 
   if [[ "$INCLUDE_IA" -eq 1 && -f "$CONFIG_DIR/Brewfile.ia" ]]; then
     log_info "--- Groupe facultatif : Outils IA (config/Brewfile.ia) ---"
-    traiter_brewfile "$CONFIG_DIR/Brewfile.ia" "maj" 1 || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile.ia" "maj" 1 1 || erreurs=$((erreurs + 1))
   fi
 
   if [[ "$INCLUDE_APPS" -eq 1 && -f "$CONFIG_DIR/Brewfile.apps" ]]; then
     log_info "--- Groupe facultatif : Applications macOS (config/Brewfile.apps) ---"
-    traiter_brewfile "$CONFIG_DIR/Brewfile.apps" "maj" 1 || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile.apps" "maj" 1 1 || erreurs=$((erreurs + 1))
   fi
 
   return "$erreurs"

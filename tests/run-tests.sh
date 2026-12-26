@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script      : tests/run-tests.sh
-# Objectif    : Suite de tests automatisés (30 cas) destinée EXCLUSIVEMENT à un
+# Objectif    : Suite de tests automatisés (36 cas) destinée EXCLUSIVEMENT à un
 #               environnement macOS jetable et isolé (ex. GitHub Actions ou VM).
 #
 # Sécurité    :
@@ -206,6 +206,65 @@ run_in_env() {
     "$@"
 }
 
+# Exécute une commande dans un pseudo-TTY isolé (pour les invites interactives).
+# Les réponses successives sont séparées par '|'.
+run_in_env_pty() {
+  local reponses="$1"
+  shift
+  env -i HOME="$FAKE_HOME" PATH="$TEST_PATH" TERM="dumb" NO_COLOR=1 \
+    SHELL="/bin/zsh" FAKE_STATE_DIR="$FAKE_STATE" \
+    FAKE_BREW_FAIL="${FAKE_BREW_FAIL:-0}" \
+    FAKE_GIT_FAIL="${FAKE_GIT_FAIL:-0}" \
+    /usr/bin/python3 -c '
+import os, pty, select, sys, time
+
+reponses = sys.argv[1].split("|") if sys.argv[1] else []
+cmd = sys.argv[2:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(cmd[0], cmd)
+
+idx = 0
+buf = b""
+deadline = time.time() + 15.0
+while time.time() < deadline:
+    r, _, _ = select.select([fd], [], [], 0.05)
+    if r:
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        os.write(1, chunk)
+        buf += chunk
+    else:
+        wpid, status = os.waitpid(pid, os.WNOHANG)
+        if wpid == pid:
+            try:
+                while True:
+                    chunk = os.read(fd, 4096)
+                    if not chunk:
+                        break
+                    os.write(1, chunk)
+            except OSError:
+                pass
+            os.close(fd)
+            sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
+        if idx < len(reponses) and buf.rstrip(b"\r").endswith(b": "):
+            os.write(fd, (reponses[idx] + "\n").encode("utf-8"))
+            idx += 1
+            buf = b""
+
+try:
+    os.close(fd)
+except OSError:
+    pass
+_, status = os.waitpid(pid, 0)
+sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
+' "$reponses" "$@"
+}
+
 # ==============================================================================
 # 1. Validation syntaxique Bash
 # ==============================================================================
@@ -221,7 +280,11 @@ t01_syntax_bash() {
            "$PROJECT_DIR/tests/run-tests.sh"; do
     bash -n "$f" || ok=0
   done
-  [[ "$ok" -eq 1 ]] && pass "01. Validation syntaxique Bash" || fail "01. Validation syntaxique Bash"
+  if [[ "$ok" -eq 1 ]]; then
+    pass "01. Validation syntaxique Bash"
+  else
+    fail "01. Validation syntaxique Bash"
+  fi
 }
 
 # ==============================================================================
@@ -268,7 +331,11 @@ t04_brewfiles() {
       lire_brewfile "$2"
     ' _ "$PROJECT_DIR/scripts/lib/inventaire.inc" "$bf" || ok=0
   done
-  [[ "$ok" -eq 1 ]] && pass "04. Validation des Brewfiles" || fail "04. Validation des Brewfiles"
+  if [[ "$ok" -eq 1 ]]; then
+    pass "04. Validation des Brewfiles"
+  else
+    fail "04. Validation des Brewfiles"
+  fi
 }
 
 # ==============================================================================
@@ -434,7 +501,11 @@ t15_backup_incomplete() {
   rm -f "$FAKE_HOME/.mac-setup-backups"/shell-*/manifest.sha256
   local rc=0
   run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --verify >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -ne 0 ]] && pass "15. Sauvegarde incomplète refusée" || fail "15. Sauvegarde incomplète"
+  if [[ "$rc" -ne 0 ]]; then
+    pass "15. Sauvegarde incomplète refusée"
+  else
+    fail "15. Sauvegarde incomplète"
+  fi
 }
 
 # ==============================================================================
@@ -447,7 +518,11 @@ t16_manifest_corrupt() {
   echo "# corruption" >> "$FAKE_HOME/.mac-setup-backups"/shell-*/manifest.tsv
   local rc=0
   run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --verify >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -ne 0 ]] && pass "16. Manifeste corrompu détecté" || fail "16. Manifeste corrompu"
+  if [[ "$rc" -ne 0 ]]; then
+    pass "16. Manifeste corrompu détecté"
+  else
+    fail "16. Manifeste corrompu"
+  fi
 }
 
 # ==============================================================================
@@ -460,7 +535,11 @@ t17_modified_after_install() {
   echo "# ajout manuel" >> "$FAKE_HOME/.zshrc"
   local rc=0
   run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply </dev/null >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -eq 5 ]] && pass "17. Conflit sur fichier modifié bloque sans confirmation" || fail "17. Fichier modifié après installation (rc=$rc)"
+  if [[ "$rc" -eq 5 ]]; then
+    pass "17. Conflit sur fichier modifié bloque sans confirmation"
+  else
+    fail "17. Fichier modifié après installation (rc=$rc)"
+  fi
 }
 
 # ==============================================================================
@@ -534,7 +613,11 @@ t22_permissions() {
   local rc=0
   run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile minimal --zshrc-policy remplacer >/dev/null 2>&1 || rc=$?
   chmod 700 "$FAKE_HOME/.config"
-  [[ "$rc" -eq 3 ]] && pass "22. Permissions insuffisantes bloquées au diagnostic" || fail "22. Permissions insuffisantes (rc=$rc)"
+  if [[ "$rc" -eq 3 ]]; then
+    pass "22. Permissions insuffisantes bloquées au diagnostic"
+  else
+    fail "22. Permissions insuffisantes (rc=$rc)"
+  fi
 }
 
 # ==============================================================================
@@ -546,7 +629,11 @@ t23_lock_active() {
   printf 'pid=%s\noperation=test-actif\n' "$$" > "$FAKE_HOME/.mac-setup-backups/.mac-setup.lock/owner"
   local rc=0
   run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile minimal --zshrc-policy remplacer >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -eq 4 ]] && pass "23. Verrou actif bloque la concurrence (code 4)" || fail "23. Verrou actif (rc=$rc)"
+  if [[ "$rc" -eq 4 ]]; then
+    pass "23. Verrou actif bloque la concurrence (code 4)"
+  else
+    fail "23. Verrou actif (rc=$rc)"
+  fi
 }
 
 # ==============================================================================
@@ -571,7 +658,11 @@ t25_missing_dep() {
   rm -f "$FAKE_BIN/brew"
   local rc=0
   run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal --zshrc-policy remplacer >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -eq 3 ]] && pass "25. Absence de dépendance bloquée (code 3)" || fail "25. Absence de dépendance (rc=$rc)"
+  if [[ "$rc" -eq 3 ]]; then
+    pass "25. Absence de dépendance bloquée (code 3)"
+  else
+    fail "25. Absence de dépendance (rc=$rc)"
+  fi
 }
 
 # ==============================================================================
@@ -584,7 +675,11 @@ t26_user_cancel() {
   echo "# modifie" >> "$FAKE_HOME/.zshrc"
   local rc=0
   printf 'NON\n' | run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -eq 5 ]] && pass "26. Annulation par l'utilisateur (code 5)" || fail "26. Annulation par l'utilisateur (rc=$rc)"
+  if [[ "$rc" -eq 5 ]]; then
+    pass "26. Annulation par l'utilisateur (code 5)"
+  else
+    fail "26. Annulation par l'utilisateur (rc=$rc)"
+  fi
 }
 
 # ==============================================================================
@@ -594,7 +689,11 @@ t27_eof_safe() {
   nouvel_env "t27"
   local rc=0
   run_in_env bash "$PROJECT_DIR/mac-setup.sh" </dev/null >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -eq 2 ]] && pass "27. Fin d'entrée / non-TTY géré sans boucle infinie" || fail "27. EOF (rc=$rc)"
+  if [[ "$rc" -eq 2 ]]; then
+    pass "27. Fin d'entrée / non-TTY géré sans boucle infinie"
+  else
+    fail "27. EOF (rc=$rc)"
+  fi
 }
 
 # ==============================================================================
@@ -604,7 +703,11 @@ t28_exit_codes() {
   nouvel_env "t28"
   local rc=0
   run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --dry-run --apply >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -eq 2 ]] && pass "28. Code de sortie usage (code 2)" || fail "28. Code de sortie (rc=$rc)"
+  if [[ "$rc" -eq 2 ]]; then
+    pass "28. Code de sortie usage (code 2)"
+  else
+    fail "28. Code de sortie (rc=$rc)"
+  fi
 }
 
 # ==============================================================================
@@ -633,6 +736,245 @@ t30_preserve_personal() {
     pass "30. Conservation de ~/.zshrc.local et ~/.zshrc personnalisé"
   else
     fail "30. Conservation des fichiers personnels"
+  fi
+}
+
+# ==============================================================================
+# 31. Verrou en initialisation et reprise concurrente d'un verrou abandonné
+# ==============================================================================
+t31_lock_init_and_recovery_race() {
+  nouvel_env "t31"
+  local lock_dir="$FAKE_HOME/.mac-setup-backups/.mac-setup.lock"
+
+  # A. Verrou créé sans fichier owner (premier processus suspendu)
+  mkdir -p "$lock_dir"
+  local rc_init=0
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile minimal --zshrc-policy remplacer >/dev/null 2>&1 || rc_init=$?
+  if [[ "$rc_init" -ne 4 || ! -d "$lock_dir" || -e "$FAKE_HOME/.zshrc" ]]; then
+    fail "31. Verrou sans owner non conservé (rc=$rc_init)"
+    return
+  fi
+
+  # B. Deux processus tentent simultanément de reprendre un verrou abandonné
+  printf 'pid=999999\noperation=test-mort\n' > "$lock_dir/owner"
+  local rc1=0 rc2=0 pid1 pid2
+  run_in_env bash -c '
+    set -euo pipefail
+    BACKUP_ROOT="$HOME/.mac-setup-backups"
+    DRY_RUN=0
+    source "$1/scripts/lib/commun.inc"
+    source "$1/scripts/lib/verrou.inc"
+    acquerir_verrou "reprise-1"
+    sleep 0.3
+  ' _ "$PROJECT_DIR" >/dev/null 2>&1 &
+  pid1=$!
+  run_in_env bash -c '
+    set -euo pipefail
+    BACKUP_ROOT="$HOME/.mac-setup-backups"
+    DRY_RUN=0
+    source "$1/scripts/lib/commun.inc"
+    source "$1/scripts/lib/verrou.inc"
+    acquerir_verrou "reprise-2"
+    sleep 0.3
+  ' _ "$PROJECT_DIR" >/dev/null 2>&1 &
+  pid2=$!
+  wait "$pid1" || rc1=$?
+  wait "$pid2" || rc2=$?
+
+  if [[ ( "$rc1" -eq 0 && "$rc2" -eq 4 ) || ( "$rc1" -eq 4 && "$rc2" -eq 0 ) ]]; then
+    pass "31. Verrou protégé pendant l'initialisation et la reprise concurrente"
+  else
+    fail "31. Reprise concurrente verrou abandonné (rc1=$rc1, rc2=$rc2)"
+  fi
+}
+
+# ==============================================================================
+# 32. Décision ~/.zshrc avant les installations et détection de changement
+# ==============================================================================
+t32_zshrc_cancel_before_install() {
+  nouvel_env "t32a"
+  echo 'export NVM_DIR="$HOME/.nvm"' > "$FAKE_HOME/.zshrc"
+  local rc=0
+  run_in_env_pty "4" bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal >/dev/null 2>&1 || rc=$?
+  if [[ "$rc" -ne 5 || -s "$FAKE_STATE/formulas" || -e "$FAKE_HOME/.oh-my-zsh" || -e "$FAKE_HOME/.config/starship.toml" ]] || ! grep -q 'NVM_DIR' "$FAKE_HOME/.zshrc"; then
+    fail "32. Annulation ~/.zshrc avant installation (rc=$rc)"
+    return
+  fi
+
+  # Sous-test B : ~/.zshrc modifié entre la décision et le déploiement
+  nouvel_env "t32b"
+  echo '# version avant decision' > "$FAKE_HOME/.zshrc"
+  cat > "$FAKE_BIN/brew" <<'BREWMODEOF'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  --prefix) echo "/opt/homebrew" ;;
+  list) exit 0 ;;
+  install)
+    echo '# modifie pendant installation' > "$HOME/.zshrc"
+    exit 0
+    ;;
+  *) exit 0 ;;
+esac
+BREWMODEOF
+  chmod +x "$FAKE_BIN/brew"
+  local rc_mod=0
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal --zshrc-policy remplacer >/dev/null 2>&1 || rc_mod=$?
+  if [[ "$rc_mod" -ne 0 ]] && grep -q 'modifie pendant installation' "$FAKE_HOME/.zshrc"; then
+    pass "32. Décision ~/.zshrc avant installations et garde-fou d'empreinte"
+  else
+    fail "32. Modification concurrente ~/.zshrc non bloquée (rc=$rc_mod)"
+  fi
+}
+
+# ==============================================================================
+# 33. Distinction des sessions sans config et des sauvegardes restaurables
+# ==============================================================================
+t33_sessions_vs_backups() {
+  nouvel_env "t33"
+  echo '# initial' > "$FAKE_HOME/.zshrc"
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal --zshrc-policy remplacer >/dev/null
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal --zshrc-policy remplacer >/dev/null
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile ia >/dev/null
+
+  local list_out verify_out
+  list_out="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --list)"
+  verify_out="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --verify)"
+
+  if ! printf '%s' "$list_out" | grep -q "format: v2" \
+     || ! printf '%s' "$list_out" | grep -q "profil: terminal" \
+     || ! printf '%s' "$list_out" | grep -q "profil: ia" \
+     || ! printf '%s' "$verify_out" | grep -q "Sauvegarde intègre"; then
+    fail "33. Distinction sessions vs sauvegardes restaurables"
+    return
+  fi
+
+  # Une sauvegarde plus récente incomplète doit provoquer une erreur sans repli silencieux
+  mkdir -p "$FAKE_HOME/.mac-setup-backups/shell-99999999_999999"
+  printf 'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie\n' > "$FAKE_HOME/.mac-setup-backups/shell-99999999_999999/manifest.tsv"
+  local rc_corrupt=0
+  run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --verify >/dev/null 2>&1 || rc_corrupt=$?
+  if [[ "$rc_corrupt" -ne 0 ]]; then
+    pass "33. Sessions sans config distinguées et sauvegarde corrompue signalée"
+  else
+    fail "33. Sauvegarde corrompue silencieusement ignorée"
+  fi
+}
+
+# ==============================================================================
+# 34. Sélection des casks Homebrew sans les formules CLI
+# ==============================================================================
+t34_brew_casks_only_selection() {
+  nouvel_env "t34"
+  local out_casks_only out_cli_only out_both out_none
+
+  # Combinaison casks seuls via le profil personnalisé interactif :
+  # CLI=n, Casks=o, IA=n, Apps=n, Git=n, Yazi=n, Configs=n
+  out_casks_only="$(run_in_env_pty "n|o|n|n|n|n|n" bash "$PROJECT_DIR/scripts/setup-shell.sh" --profile personnalise)"
+  if ! printf '%s' "$out_casks_only" | grep -q "brew install --cask ghostty" \
+     || ! printf '%s' "$out_casks_only" | grep -q "brew install --cask font-jetbrains-mono-nerd-font" \
+     || printf '%s' "$out_casks_only" | grep -q "brew install starship"; then
+    fail "34. Profil personnalisé casks seuls inclut des formules CLI ou manque un cask"
+    return
+  fi
+
+  # Combinaisons CLI seuls, les deux, et aucun via traiter_brewfile
+  out_cli_only="$(run_in_env bash -c '
+    set -euo pipefail
+    DRY_RUN=1
+    source "$1/scripts/lib/commun.inc"
+    source "$1/scripts/lib/inventaire.inc"
+    source "$1/scripts/lib/homebrew.inc"
+    traiter_brewfile "$1/config/Brewfile" "manquants" 1 0
+  ' _ "$PROJECT_DIR")"
+  out_both="$(run_in_env bash -c '
+    set -euo pipefail
+    DRY_RUN=1
+    source "$1/scripts/lib/commun.inc"
+    source "$1/scripts/lib/inventaire.inc"
+    source "$1/scripts/lib/homebrew.inc"
+    traiter_brewfile "$1/config/Brewfile" "manquants" 1 1
+  ' _ "$PROJECT_DIR")"
+  out_none="$(run_in_env bash -c '
+    set -euo pipefail
+    DRY_RUN=1
+    source "$1/scripts/lib/commun.inc"
+    source "$1/scripts/lib/inventaire.inc"
+    source "$1/scripts/lib/homebrew.inc"
+    traiter_brewfile "$1/config/Brewfile" "manquants" 0 0
+  ' _ "$PROJECT_DIR")"
+
+  if printf '%s' "$out_cli_only" | grep -q "brew install starship" \
+     && ! printf '%s' "$out_cli_only" | grep -q "brew install --cask ghostty" \
+     && printf '%s' "$out_both" | grep -q "brew install starship" \
+     && printf '%s' "$out_both" | grep -q "brew install --cask ghostty" \
+     && [[ -z "$out_none" ]]; then
+    pass "34. Séparation formules CLI / casks vérifiée sur les 4 combinaisons"
+  else
+    fail "34. Séparation formules CLI / casks"
+  fi
+}
+
+# ==============================================================================
+# 35. Vérification et restauration des permissions lors du rollback
+# ==============================================================================
+t35_rollback_permissions() {
+  nouvel_env "t35"
+  printf '# secret perso\n' > "$FAKE_HOME/.zshrc"
+  chmod 600 "$FAKE_HOME/.zshrc"
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --backup-only --apply >/dev/null
+
+  # Modifier uniquement les permissions sans changer le contenu
+  local inode_avant
+  inode_avant="$(stat -f '%i' "$FAKE_HOME/.zshrc")"
+  chmod 644 "$FAKE_HOME/.zshrc"
+
+  local sim_out
+  sim_out="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --dry-run)"
+  if ! printf '%s' "$sim_out" | grep -q "Écart de permissions" \
+     || [[ "$(stat -f '%Lp' "$FAKE_HOME/.zshrc")" != "644" ]]; then
+    fail "35. Simulation ne signale pas l'écart de permissions ou modifie le fichier"
+    return
+  fi
+
+  # Restaurer avec confirmation RESTAURER
+  run_in_env_pty "RESTAURER" bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply >/dev/null
+  local mode_apres inode_apres
+  mode_apres="$(stat -f '%Lp' "$FAKE_HOME/.zshrc")"
+  inode_apres="$(stat -f '%i' "$FAKE_HOME/.zshrc")"
+  if [[ "$mode_apres" != "600" || "$inode_apres" != "$inode_avant" || "$(cat "$FAKE_HOME/.zshrc")" != "# secret perso" ]]; then
+    fail "35. Permissions ou contenu non restaurés correctement (mode=$mode_apres)"
+    return
+  fi
+
+  # Vérifier qu'un échec de chmod est signalé (non ignoré)
+  chmod 644 "$FAKE_HOME/.zshrc"
+  cat > "$FAKE_BIN/chmod" <<'CHMODEOF'
+#!/usr/bin/env bash
+exit 1
+CHMODEOF
+  chmod +x "$FAKE_BIN/chmod"
+  local rc_chmod=0
+  run_in_env_pty "RESTAURER" bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply >/dev/null 2>&1 || rc_chmod=$?
+  rm -f "$FAKE_BIN/chmod"
+  if [[ "$rc_chmod" -ne 0 ]]; then
+    pass "35. Écart de permissions détecté, corrigé sans réécriture et échec chmod signalé"
+  else
+    fail "35. Échec de chmod ignoré"
+  fi
+}
+
+# ==============================================================================
+# 36. Configuration CI ShellCheck bloquante et incluant les .inc
+# ==============================================================================
+t36_ci_shellcheck_strict() {
+  local ci_file="$PROJECT_DIR/.github/workflows/ci-macos.yml"
+  if [[ -f "$ci_file" ]] \
+     && ! grep -E 'shellcheck.*\|\|[[:space:]]*true' "$ci_file" >/dev/null \
+     && grep -Fq 'scripts/lib/*.inc' "$ci_file"; then
+    pass "36. Workflow CI ShellCheck strict incluant les bibliothèques .inc"
+  else
+    fail "36. Workflow CI ShellCheck"
   fi
 }
 
@@ -668,6 +1010,12 @@ main() {
   t28_exit_codes
   t29_reports
   t30_preserve_personal
+  t31_lock_init_and_recovery_race
+  t32_zshrc_cancel_before_install
+  t33_sessions_vs_backups
+  t34_brew_casks_only_selection
+  t35_rollback_permissions
+  t36_ci_shellcheck_strict
 
   echo ""
   echo "=== Bilan : $PASS_COUNT réussis, $FAIL_COUNT échoués ==="

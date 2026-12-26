@@ -134,16 +134,22 @@ _maj_paquet_brew() {
 # Arguments :
 #   $1 : chemin Brewfile
 #   $2 : mode (manquants|maj|selection|ignorer)
-#   $3 : inclure_casks (0 ou 1)
-#   $4 : backup_dir (optionnel)
+#   $3 : inclure_formules (0 ou 1, défaut 1)
+#   $4 : inclure_casks (0 ou 1, défaut 0)
+#   $5 : backup_dir (optionnel)
 traiter_brewfile() {
   local fichier="$1"
   local mode="${2:-manquants}"
-  local inclure_casks="${3:-0}"
-  local backup_dir="${4:-}"
+  local inclure_formules="${3:-1}"
+  local inclure_casks="${4:-0}"
+  local backup_dir="${5:-}"
 
   if [[ "$mode" == "ignorer" ]]; then
     log_info "Homebrew ignoré pour $fichier."
+    return 0
+  fi
+
+  if [[ "$inclure_formules" -eq 0 && "$inclure_casks" -eq 0 ]]; then
     return 0
   fi
 
@@ -162,43 +168,45 @@ traiter_brewfile() {
   local count_c="${#BREW_CASKS[@]}"
   local i nom rep
 
-  # --- Traitement des formules ---
-  for ((i = 0; i < count_f; i++)); do
-    nom="${BREW_FORMULAS[i]}"
-    if contient_element "$INSTALLED_FORMULAS" "$nom"; then
-      RPT_BREW_PRESENT=$((RPT_BREW_PRESENT + 1))
-      if [[ "$mode" == "maj" ]]; then
-        if contient_element "$OUTDATED_FORMULAS" "$nom"; then
-          log_info "Mise à jour disponible (formule) : $nom"
-          _maj_paquet_brew "formula" "$nom" || erreurs=$((erreurs + 1))
+  # --- Traitement des formules (si activé) ---
+  if [[ "$inclure_formules" -eq 1 && "$count_f" -gt 0 ]]; then
+    for ((i = 0; i < count_f; i++)); do
+      nom="${BREW_FORMULAS[i]}"
+      if contient_element "$INSTALLED_FORMULAS" "$nom"; then
+        RPT_BREW_PRESENT=$((RPT_BREW_PRESENT + 1))
+        if [[ "$mode" == "maj" ]]; then
+          if contient_element "$OUTDATED_FORMULAS" "$nom"; then
+            log_info "Mise à jour disponible (formule) : $nom"
+            _maj_paquet_brew "formula" "$nom" || erreurs=$((erreurs + 1))
+          else
+            log_ok "Déjà à jour (formule) : $nom"
+          fi
         else
-          log_ok "Déjà à jour (formule) : $nom"
+          log_ok "Déjà installé (formule) : $nom"
         fi
       else
-        log_ok "Déjà installé (formule) : $nom"
-      fi
-    else
-      if [[ "$mode" == "maj" ]]; then
-        log_info "Absent (ignoré en mode mise à jour) : $nom"
-        RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
-      elif [[ "$mode" == "selection" ]]; then
-        if [[ -t 0 ]]; then
-          if rep="$(lire_reponse "  Installer la formule '$nom' ? [o/N] : ")" && [[ "$rep" == "o" || "$rep" == "O" ]]; then
-            _installer_paquet_brew "formula" "$nom" "$backup_dir" || erreurs=$((erreurs + 1))
+        if [[ "$mode" == "maj" ]]; then
+          log_info "Absent (ignoré en mode mise à jour) : $nom"
+          RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
+        elif [[ "$mode" == "selection" ]]; then
+          if [[ -t 0 ]]; then
+            if rep="$(lire_reponse "  Installer la formule '$nom' ? [o/N] : ")" && [[ "$rep" == "o" || "$rep" == "O" ]]; then
+              _installer_paquet_brew "formula" "$nom" "$backup_dir" || erreurs=$((erreurs + 1))
+            else
+              log_info "Ignoré par sélection : $nom"
+              RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
+            fi
           else
-            log_info "Ignoré par sélection : $nom"
+            log_warn "Mode sélection non interactif : '$nom' ignoré par prudence."
             RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
           fi
         else
-          log_warn "Mode sélection non interactif : '$nom' ignoré par prudence."
-          RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
+          log_info "À installer (formule) : $nom"
+          _installer_paquet_brew "formula" "$nom" "$backup_dir" || erreurs=$((erreurs + 1))
         fi
-      else
-        log_info "À installer (formule) : $nom"
-        _installer_paquet_brew "formula" "$nom" "$backup_dir" || erreurs=$((erreurs + 1))
       fi
-    fi
-  done
+    done
+  fi
 
   # --- Traitement des casks (si activé) ---
   if [[ "$inclure_casks" -eq 1 && "$count_c" -gt 0 ]]; then

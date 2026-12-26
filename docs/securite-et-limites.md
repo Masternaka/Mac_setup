@@ -12,13 +12,15 @@ Ce document détaille les protections intégrées au projet, les comportements d
 
 ### Verrouillage contre les exécutions simultanées (`scripts/lib/verrou.inc`)
 - En mode `--apply`, un verrou atomique basé sur `mkdir -m 700` est créé dans `~/.mac-setup-backups/.mac-setup.lock`.
-- Le fichier `owner` enregistre le PID, l'opération et l'horodatage.
+- Le fichier `owner` enregistre atomiquement (via fichier temporaire + `mv`) le PID, l'opération et l'horodatage.
+- Si `owner` est absent ou incomplet (initialisation en cours), le second processus attend brièvement puis relit ; si le propriétaire reste inconnu, il conserve le verrou intact et s'arrête avec le code `4`.
 - Si un autre processus actif détient le verrou, la nouvelle exécution s'arrête immédiatement avec le code de sortie `4`.
-- Si le processus propriétaire n'existe plus (`kill -0` échoue), le verrou est reconnu comme abandonné et nettoyé proprement.
+- Si le processus propriétaire n'existe plus (`kill -0` échoue), la reprise du verrou abandonné est sérialisée par un verrou de reprise atomique (`.mac-setup.lock.reprise`) avec revérification du PID.
 - Les signaux `INT` (Ctrl+C), `TERM` et `EXIT` nettoient les fichiers temporaires et libèrent le verrou uniquement s'il appartient au PID courant.
 
 ### Protection de `~/.zshrc` (`scripts/lib/zsh-protection.inc`)
 - Détecte si `~/.zshrc` est absent, lien symbolique, lien cassé, identique, géré par Mac_setup mais modifié (`MAC_SETUP_MANAGED`), ou personnalisé.
+- Pour les profils déployant les configurations, la décision sur `~/.zshrc` est demandée **avant** toute installation Homebrew, Git ou Yazi ; l'empreinte du fichier est mémorisée et revérifiée avant remplacement pour bloquer toute modification concurrente.
 - Analyse statiquement (sans jamais sourcer ni exécuter le fichier) la présence de NVM, Node.js, Python, Pyenv, Conda, Homebrew, SDKMAN, Android SDK, Cargo, Go et `PATH`.
 - Ne fusionne **jamais** automatiquement du code Zsh arbitraire.
 - Lors d'une comparaison (`diff`), masque automatiquement les valeurs ressemblant à des jetons, mots de passe ou clés API (`TOKEN`, `SECRET`, `PASSWORD`, `API_KEY`, `ghp_`, `sk-`, `AIza`, etc.).
@@ -67,7 +69,8 @@ Ce document détaille les protections intégrées au projet, les comportements d
 - **v0 (compatible avec avertissement)** : 3 colonnes sans empreinte (déclenche une confirmation `RESTAURER` obligatoire).
 
 ### Ce qui est restaurable de manière fiable
-- Les 8 fichiers de configuration déployés (`~/.zshrc`, `~/.config/starship.toml`, `~/.config/starship-latte.toml`, `~/.config/ghostty/config`, `~/.config/yazi/{yazi,keymap,theme}.toml`, `~/.config/bat/config`), y compris leurs liens symboliques et leurs permissions (v2).
+- Les 8 fichiers de configuration déployés (`~/.zshrc`, `~/.config/starship.toml`, `~/.config/starship-latte.toml`, `~/.config/ghostty/config`, `~/.config/yazi/{yazi,keymap,theme}.toml`, `~/.config/bat/config`), y compris leurs liens symboliques et les permissions des fichiers ordinaires (v2 : les écarts de permissions sont détectés et corrigés après confirmation sans réécrire un contenu identique, et le mode obtenu après `chmod` est vérifié).
+- Les sessions terminées sans modification de configuration sont conservées dans l'historique avec le marqueur `session-sans-config`, signalées dans `--list` et exclues de la sélection automatique de `rollback-shell.sh`.
 - Avant toute écriture de restauration, une copie de secours de l'état présent est créée dans `~/.mac-setup-backups/avant-retour-AAAAMMJJ_HHMMSS-PID/`.
 - Les sauvegardes existantes ne sont jamais supprimées automatiquement.
 

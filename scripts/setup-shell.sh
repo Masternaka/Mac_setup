@@ -52,13 +52,21 @@ GHOSTTY_MACOS_ALT_DIR="$HOME/Library/Application Support/com.mitchellh.ghostty"
 YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
 
 # --- Chargement des bibliothèques communes ---
+# shellcheck source=scripts/lib/commun.inc
 source "$SCRIPT_DIR/lib/commun.inc"
+# shellcheck source=scripts/lib/verrou.inc
 source "$SCRIPT_DIR/lib/verrou.inc"
+# shellcheck source=scripts/lib/inventaire.inc
 source "$SCRIPT_DIR/lib/inventaire.inc"
+# shellcheck source=scripts/lib/sauvegarde.inc
 source "$SCRIPT_DIR/lib/sauvegarde.inc"
+# shellcheck source=scripts/lib/zsh-protection.inc
 source "$SCRIPT_DIR/lib/zsh-protection.inc"
+# shellcheck source=scripts/lib/homebrew.inc
 source "$SCRIPT_DIR/lib/homebrew.inc"
+# shellcheck source=scripts/lib/git-plugins.inc
 source "$SCRIPT_DIR/lib/git-plugins.inc"
+# shellcheck source=scripts/lib/diagnostic.inc
 source "$SCRIPT_DIR/lib/diagnostic.inc"
 
 # --- Modes et options ---
@@ -70,6 +78,9 @@ MODE_BACKUP_ONLY=0
 PROFILE="terminal"
 BREW_MODE="manquants"
 ZSHRC_POLICY="demander"
+ZSHRC_DECISION_PRISE=0
+ZSHRC_DECISION_VALEUR=""
+ZSHRC_EMPREINTE_DECISION=""
 
 # Composants activés (déterminés par le profil)
 DO_BREW_CLI=1
@@ -287,7 +298,10 @@ _demander_oui_non() {
   local defaut="${2:-N}"
   local rep=""
   if [[ ! -t 0 ]]; then
-    [[ "$defaut" == "O" ]] && return 0 || return 1
+    if [[ "$defaut" == "O" ]]; then
+      return 0
+    fi
+    return 1
   fi
   if ! rep="$(lire_reponse "  $question ")"; then
     return 1
@@ -304,13 +318,34 @@ selectionner_composants_interactif() {
   fi
   echo ""
   log_info "=== Sélection personnalisée des composants ==="
-  DO_BREW_CLI=0;        _demander_oui_non "Installer les outils CLI Homebrew (config/Brewfile) ? [O/n] :" "O" && DO_BREW_CLI=1 || true
-  DO_BREW_CASKS_CORE=0; _demander_oui_non "Installer Ghostty et JetBrainsMono Nerd Font (casks) ? [o/N] :" "N" && DO_BREW_CASKS_CORE=1 || true
-  DO_BREW_IA=0;         _demander_oui_non "Installer les outils IA (config/Brewfile.ia) ? [o/N] :" "N" && DO_BREW_IA=1 || true
-  DO_BREW_APPS=0;       _demander_oui_non "Installer les applications macOS (config/Brewfile.apps) ? [o/N] :" "N" && DO_BREW_APPS=1 || true
-  DO_GIT_PLUGINS=0;     _demander_oui_non "Installer Oh My Zsh et les 5 plugins Zsh ? [O/n] :" "O" && DO_GIT_PLUGINS=1 || true
-  DO_YAZI_FLAVORS=0;    _demander_oui_non "Installer les thèmes (flavors) Yazi Catppuccin ? [O/n] :" "O" && DO_YAZI_FLAVORS=1 || true
-  DO_CONFIGS=0;         _demander_oui_non "Déployer les fichiers de configuration (Zsh, Starship, Ghostty, Yazi, bat) ? [O/n] :" "O" && DO_CONFIGS=1 || true
+  DO_BREW_CLI=0
+  if _demander_oui_non "Installer les outils CLI Homebrew (config/Brewfile) ? [O/n] :" "O"; then
+    DO_BREW_CLI=1
+  fi
+  DO_BREW_CASKS_CORE=0
+  if _demander_oui_non "Installer Ghostty et JetBrainsMono Nerd Font (casks) ? [o/N] :" "N"; then
+    DO_BREW_CASKS_CORE=1
+  fi
+  DO_BREW_IA=0
+  if _demander_oui_non "Installer les outils IA (config/Brewfile.ia) ? [o/N] :" "N"; then
+    DO_BREW_IA=1
+  fi
+  DO_BREW_APPS=0
+  if _demander_oui_non "Installer les applications macOS (config/Brewfile.apps) ? [o/N] :" "N"; then
+    DO_BREW_APPS=1
+  fi
+  DO_GIT_PLUGINS=0
+  if _demander_oui_non "Installer Oh My Zsh et les 5 plugins Zsh ? [O/n] :" "O"; then
+    DO_GIT_PLUGINS=1
+  fi
+  DO_YAZI_FLAVORS=0
+  if _demander_oui_non "Installer les thèmes (flavors) Yazi Catppuccin ? [O/n] :" "O"; then
+    DO_YAZI_FLAVORS=1
+  fi
+  DO_CONFIGS=0
+  if _demander_oui_non "Déployer les fichiers de configuration (Zsh, Starship, Ghostty, Yazi, bat) ? [O/n] :" "O"; then
+    DO_CONFIGS=1
+  fi
 }
 
 liste_composants_actifs() {
@@ -340,7 +375,15 @@ warn_ghostty_macos_alt() {
 ensure_backup_dir() {
   if [[ "$BACKUP_CREATED" -eq 0 ]]; then
     if [[ -e "$BACKUP_DIR" ]]; then
-      BACKUP_DIR="${BACKUP_DIR}-$$"
+      local base_backup_dir="$BACKUP_DIR" suffixe=1 candidat=""
+      while true; do
+        candidat="${base_backup_dir}-$(printf '%02d' "$suffixe")"
+        if [[ ! -e "$candidat" ]]; then
+          BACKUP_DIR="$candidat"
+          break
+        fi
+        suffixe=$((suffixe + 1))
+      done
     fi
     run mkdir -p -m 700 "$BACKUP_ROOT"
     run mkdir -m 700 "$BACKUP_DIR"
@@ -348,6 +391,39 @@ ensure_backup_dir() {
     run ajouter_ligne "$BACKUP_DIR/manifest.tsv" $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie'
     enregistrer_etat_initial "$BACKUP_DIR" "$PROFILE" "$(liste_composants_actifs)"
     BACKUP_CREATED=1
+  fi
+}
+
+# --- Décision préalable sur ~/.zshrc (avant toute installation) ---
+preparer_decision_zshrc() {
+  if [[ "$DO_CONFIGS" -eq 0 ]]; then
+    return 0
+  fi
+
+  local src="$CONFIG_DIR/zshrc"
+  local dest="$HOME/.zshrc"
+  local avant deploie
+
+  verifier_parents "$dest"
+  [[ -f "$src" && ! -L "$src" ]] || arreter "Source invalide : $src"
+
+  avant="$(empreinte "$dest")"
+  deploie="$(empreinte "$src")"
+  ZSHRC_EMPREINTE_DECISION="$avant"
+
+  if [[ "$avant" == "$deploie" ]]; then
+    ZSHRC_DECISION_PRISE=1
+    ZSHRC_DECISION_VALEUR="identique"
+    return 0
+  fi
+
+  decider_action_zshrc "$dest" "$src" "$ZSHRC_POLICY"
+  ZSHRC_DECISION_PRISE=1
+  ZSHRC_DECISION_VALEUR="$ZSHRC_DECISION"
+
+  if [[ "$ZSHRC_DECISION_VALEUR" == "annuler" ]]; then
+    afficher_rapport_final "Opération annulée par l'utilisateur"
+    exit "$EXIT_CANCEL"
   fi
 }
 
@@ -367,17 +443,17 @@ etape_homebrew() {
   local erreurs=0
 
   if [[ "$DO_BREW_CLI" -eq 1 || "$DO_BREW_CASKS_CORE" -eq 1 ]]; then
-    traiter_brewfile "$CONFIG_DIR/Brewfile" "$BREW_MODE" "$DO_BREW_CASKS_CORE" "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile" "$BREW_MODE" "$DO_BREW_CLI" "$DO_BREW_CASKS_CORE" "$BACKUP_DIR" || erreurs=$((erreurs + 1))
   fi
 
   if [[ "$DO_BREW_IA" -eq 1 && -f "$CONFIG_DIR/Brewfile.ia" ]]; then
     log_info "--- Groupe facultatif : Outils IA (config/Brewfile.ia) ---"
-    traiter_brewfile "$CONFIG_DIR/Brewfile.ia" "$BREW_MODE" 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile.ia" "$BREW_MODE" 1 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
   fi
 
   if [[ "$DO_BREW_APPS" -eq 1 && -f "$CONFIG_DIR/Brewfile.apps" ]]; then
     log_info "--- Groupe facultatif : Applications macOS (config/Brewfile.apps) ---"
-    traiter_brewfile "$CONFIG_DIR/Brewfile.apps" "$BREW_MODE" 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile.apps" "$BREW_MODE" 1 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
   fi
 
   return "$erreurs"
@@ -457,18 +533,40 @@ preparer_copie() {
 
   # Protection spécifique pour ~/.zshrc
   if [[ "$rel_path" == ".zshrc" ]]; then
-    decider_action_zshrc "$dest" "$src" "$ZSHRC_POLICY"
-    case "$ZSHRC_DECISION" in
-      conserver)
-        RPT_IGNORED=$((RPT_IGNORED + 1))
-        return 0
-        ;;
-      annuler)
-        afficher_rapport_final "Opération annulée par l'utilisateur"
-        exit "$EXIT_CANCEL"
-        ;;
-      remplacer) ;;
-    esac
+    if [[ "$ZSHRC_DECISION_PRISE" -eq 1 ]]; then
+      if [[ "$avant" != "$ZSHRC_EMPREINTE_DECISION" ]]; then
+        if [[ "$ZSHRC_DECISION_VALEUR" == "conserver" ]]; then
+          log_warn "~/.zshrc a changé depuis la décision initiale ; conservation maintenue."
+          RPT_IGNORED=$((RPT_IGNORED + 1))
+          return 0
+        fi
+        arreter "~/.zshrc a été modifié entre la décision initiale et le déploiement ; remplacement interrompu par sécurité."
+      fi
+      case "$ZSHRC_DECISION_VALEUR" in
+        conserver)
+          RPT_IGNORED=$((RPT_IGNORED + 1))
+          return 0
+          ;;
+        annuler)
+          afficher_rapport_final "Opération annulée par l'utilisateur"
+          exit "$EXIT_CANCEL"
+          ;;
+        identique|remplacer) ;;
+      esac
+    else
+      decider_action_zshrc "$dest" "$src" "$ZSHRC_POLICY"
+      case "$ZSHRC_DECISION" in
+        conserver)
+          RPT_IGNORED=$((RPT_IGNORED + 1))
+          return 0
+          ;;
+        annuler)
+          afficher_rapport_final "Opération annulée par l'utilisateur"
+          exit "$EXIT_CANCEL"
+          ;;
+        remplacer) ;;
+      esac
+    fi
   fi
 
   ensure_backup_dir
@@ -498,9 +596,9 @@ etape_configurations() {
   fi
 
   log_info "=== 4. Sauvegarde et déploiement des configurations ==="
-  local entree src rel comp
+  local entree src rel
   for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-    IFS='|' read -r src rel comp <<< "$entree"
+    IFS='|' read -r src rel _ <<< "$entree"
     preparer_copie "$CONFIG_DIR/$src" "$HOME/$rel" "$rel"
   done
   warn_ghostty_macos_alt
@@ -511,9 +609,9 @@ executer_sauvegarde_seule() {
   log_info "=== Création d'une sauvegarde complète de l'état actuel ==="
   ensure_backup_dir
 
-  local entree src rel comp dest avant perms etat ligne
+  local entree src rel dest avant perms etat ligne
   for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-    IFS='|' read -r src rel comp <<< "$entree"
+    IFS='|' read -r src rel _ <<< "$entree"
     dest="$HOME/$rel"
     verifier_parents "$dest"
     avant="$(empreinte "$dest")"
@@ -591,6 +689,9 @@ main() {
     exit "$EXIT_PREREQ"
   fi
 
+  # Décider du sort de ~/.zshrc avant toute installation Homebrew/Git/Yazi
+  preparer_decision_zshrc
+
   # Si --apply et des opérations Homebrew/Git sont prévues, initialiser la sauvegarde
   # d'état initial dès maintenant pour enregistrer les ajouts de session.
   if [[ "$DRY_RUN" -eq 0 && ( "$besoin_brew" -eq 1 || "$besoin_git" -eq 1 || "$DO_YAZI_FLAVORS" -eq 1 ) ]]; then
@@ -610,6 +711,10 @@ main() {
       somme="$(empreinte "$BACKUP_DIR/manifest.tsv")"
     fi
     run ajouter_ligne "$BACKUP_DIR/manifest.sha256" "$somme"
+
+    if [[ "$NB_COPIES" -eq 0 ]]; then
+      enregistrer_marqueur_session_sans_config "$BACKUP_DIR" "$PROFILE"
+    fi
 
     local i
     for ((i = 0; i < NB_COPIES; i++)); do
@@ -638,7 +743,11 @@ main() {
   fi
 
   if [[ "$BACKUP_CREATED" -eq 1 ]]; then
-    log_info "Sauvegarde horodatée : $BACKUP_DIR"
+    if [[ "$NB_COPIES" -eq 0 ]]; then
+      log_info "Historique de session enregistré (aucune configuration modifiée) : $BACKUP_DIR"
+    else
+      log_info "Sauvegarde horodatée : $BACKUP_DIR"
+    fi
   fi
   log_info "Ouvre une nouvelle fenêtre Ghostty (ou exécute 'exec zsh') pour charger la configuration."
   afficher_rapport_final "Succès complet"

@@ -54,9 +54,9 @@ resoudre_chemin_repo() {
 # Vérifie si un chemin relatif fait partie des fichiers de configuration gérés.
 est_config_geree() {
   local cible="$1"
-  local entree src rel comp
+  local entree rel
   for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-    IFS='|' read -r src rel comp <<< "$entree"
+    IFS='|' read -r _ rel _ <<< "$entree"
     if [[ "$rel" == "$cible" ]]; then
       return 0
     fi

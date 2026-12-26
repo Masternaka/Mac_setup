@@ -41,9 +41,13 @@ ZSH_CUSTOM_DIR="${ZSH_CUSTOM:-$OH_MY_ZSH_DIR/custom}"
 YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
 
 # --- Chargement des bibliothèques ---
+# shellcheck source=scripts/lib/commun.inc
 source "$PROJECT_DIR/scripts/lib/commun.inc"
+# shellcheck source=scripts/lib/verrou.inc
 source "$PROJECT_DIR/scripts/lib/verrou.inc"
+# shellcheck source=scripts/lib/inventaire.inc
 source "$PROJECT_DIR/scripts/lib/inventaire.inc"
+# shellcheck source=scripts/lib/sauvegarde.inc
 source "$PROJECT_DIR/scripts/lib/sauvegarde.inc"
 
 # --- Modes et options ---
@@ -60,11 +64,14 @@ N=0
 IGNORES=0
 CONFLITS=0
 RESTAURES=0
+PERMS_CORRIGEES=0
 RETIRES=0
+ERR_RESTAURATION=0
 CHEMINS=()
 ACTUELS=()
 ORIGINAUX=()
 PERMISSIONS_ORIG=()
+ACTIONS_PLAN=()
 
 # --- Aide ---
 usage() {
@@ -178,6 +185,52 @@ est_selectionne_only() {
   return 1
 }
 
+_mode_octal_valide() {
+  [[ "${1:-}" =~ ^[0-7]{3,4}$ ]]
+}
+
+_normaliser_mode_octal() {
+  local mode="$1"
+  if [[ "$mode" =~ ^0([0-7]{3})$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  else
+    printf '%s' "$mode"
+  fi
+}
+
+# Applique un mode octal sur un fichier ordinaire (jamais un lien symbolique)
+# et vérifie que le mode obtenu correspond bien au mode attendu.
+_appliquer_et_verifier_permissions() {
+  local dest="$1"
+  local mode_attendu
+  mode_attendu="$(_normaliser_mode_octal "$2")"
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    run chmod "$mode_attendu" "$dest"
+    return 0
+  fi
+
+  if [[ -L "$dest" || ! -f "$dest" ]]; then
+    log_error "Impossible d'appliquer les permissions : cible non ordinaire ($dest)."
+    return 1
+  fi
+
+  if ! chmod "$mode_attendu" "$dest"; then
+    log_error "Échec de chmod $mode_attendu sur : $dest"
+    return 1
+  fi
+
+  local mode_obtenu
+  mode_obtenu="$(_normaliser_mode_octal "$(permissions_fichier "$dest")")"
+  if [[ "$mode_obtenu" != "$mode_attendu" ]]; then
+    log_error "Permissions obtenues non conformes sur $dest (obtenu : $mode_obtenu, attendu : $mode_attendu)."
+    return 1
+  fi
+
+  log_ok "Permissions vérifiées ($mode_attendu) sur : $dest"
+  return 0
+}
+
 # --- Sélection de la sauvegarde ---
 resolve_backup_dir() {
   if [[ -z "$TARGET_BACKUP" ]]; then
@@ -186,18 +239,39 @@ resolve_backup_dir() {
       exit "$EXIT_ERR"
     fi
 
-    local latest="" candidate
+    local candidates=() candidate
     for candidate in "$BACKUP_ROOT"/shell-*; do
       if [[ -d "$candidate" && ! -L "$candidate" ]]; then
-        latest="$candidate"
+        candidates+=("$candidate")
       fi
     done
 
-    if [[ -z "$latest" ]]; then
+    local total="${#candidates[@]}"
+    if [[ "$total" -eq 0 ]]; then
       log_error "Aucune sauvegarde shell-* trouvée dans $BACKUP_ROOT."
       exit "$EXIT_ERR"
     fi
-    TARGET_BACKUP="$latest"
+
+    # Parcourir du plus récent au plus ancien : ignorer uniquement les sessions
+    # explicitement terminées sans changement de configuration, mais s'arrêter
+    # immédiatement sur la dernière sauvegarde (même si elle est corrompue).
+    local idx selected="" sessions_ignorees=0
+    for ((idx = total - 1; idx >= 0; idx--)); do
+      candidate="${candidates[idx]}"
+      if est_session_sans_config "$candidate"; then
+        log_info "Session sans changement de configuration ignorée : $candidate"
+        sessions_ignorees=$((sessions_ignorees + 1))
+        continue
+      fi
+      selected="$candidate"
+      break
+    done
+
+    if [[ -z "$selected" ]]; then
+      log_error "Aucune sauvegarde restaurable trouvée dans $BACKUP_ROOT ($sessions_ignorees session(s) sans changement de configuration)."
+      exit "$EXIT_ERR"
+    fi
+    TARGET_BACKUP="$selected"
   fi
 
   if [[ -L "$TARGET_BACKUP" ]]; then
@@ -222,7 +296,12 @@ preparer_plan() {
   local manifest="$TARGET_BACKUP/manifest.tsv"
   local sceau="$TARGET_BACKUP/manifest.sha256"
   local entete ligne version etat rel dest perms avant apres original actuel attendu somme
+  local perms_actuelles mode_actuel_norm mode_orig_norm
   local format_ver=0 vus="|" format_hash='^(fichier|lien)-[0-9a-f]{64}$'
+
+  if est_session_sans_config "$TARGET_BACKUP"; then
+    arreter "Ce dossier correspond à une session sans changement de configuration (aucun fichier à restaurer) : $TARGET_BACKUP"
+  fi
 
   [[ -r "$manifest" ]] || arreter "Manifeste illisible : $manifest"
 
@@ -311,6 +390,25 @@ preparer_plan() {
 
       actuel="$(empreinte "$dest")"
       if [[ "$actuel" == "$somme" ]]; then
+        # Pour les fichiers ordinaires en v2 (jamais les liens symboliques),
+        # comparer aussi les permissions enregistrées.
+        if [[ "$format_ver" -eq 2 && "$etat" == "existant" && "$somme" == fichier-* && -f "$dest" && ! -L "$dest" ]] && _mode_octal_valide "$perms"; then
+          perms_actuelles="$(permissions_fichier "$dest")"
+          mode_actuel_norm="$(_normaliser_mode_octal "$perms_actuelles")"
+          mode_orig_norm="$(_normaliser_mode_octal "$perms")"
+          if [[ "$mode_actuel_norm" != "$mode_orig_norm" ]]; then
+            log_warn "Écart de permissions détecté sur $dest (actuel : $mode_actuel_norm, attendu : $mode_orig_norm)."
+            CONFLITS=$((CONFLITS + 1))
+            CHEMINS[N]="$rel"
+            ACTUELS[N]="$actuel"
+            ORIGINAUX[N]="$somme"
+            PERMISSIONS_ORIG[N]="$mode_orig_norm"
+            ACTIONS_PLAN[N]="chmod"
+            N=$((N + 1))
+            continue
+          fi
+        fi
+
         log_ok "Déjà conforme à la sauvegarde : $dest"
         IGNORES=$((IGNORES + 1))
         RPT_CONFIGS_OK=$((RPT_CONFIGS_OK + 1))
@@ -326,6 +424,11 @@ preparer_plan() {
       ACTUELS[N]="$actuel"
       ORIGINAUX[N]="$somme"
       PERMISSIONS_ORIG[N]="$perms"
+      if [[ "$somme" == "absent" ]]; then
+        ACTIONS_PLAN[N]="retirer"
+      else
+        ACTIONS_PLAN[N]="restaurer"
+      fi
       N=$((N + 1))
     done
   } < "$manifest"
@@ -336,14 +439,14 @@ preparer_plan() {
 }
 
 restaurer() {
-  local i rel dest actuel reponse secours
+  local i rel dest actuel reponse secours action
   if [[ "$N" -eq 0 ]]; then
     log_ok "Aucun fichier à modifier."
     return 0
   fi
 
   if [[ "$CONFLITS" -gt 0 && "$DRY_RUN" -eq 0 ]]; then
-    log_warn "$CONFLITS conflit(s) détecté(s). Les fichiers modifiés manuellement ne sont jamais supprimés sans ton accord."
+    log_warn "$CONFLITS conflit(s) ou écart(s) de permissions détecté(s). Les fichiers modifiés manuellement ne sont jamais altérés sans ton accord."
     log_warn "Saisis exactement RESTAURER pour confirmer, ou autre chose pour annuler :"
     if ! reponse="$(lire_reponse '  Confirmation : ')" || [[ "$reponse" != "RESTAURER" ]]; then
       log_warn "Restauration annulée par l'utilisateur."
@@ -371,20 +474,36 @@ restaurer() {
 
   for ((i = 0; i < N; i++)); do
     rel="${CHEMINS[i]}"
+    action="${ACTIONS_PLAN[i]}"
     dest="$HOME/$rel"
     verifier_parents "$dest"
     actuel="$(empreinte "$dest")"
     [[ "$actuel" == "${ACTUELS[i]}" ]] || arreter "Modification concurrente détectée sur : $dest"
-    if [[ "${ORIGINAUX[i]}" == "absent" ]]; then
-      run unlink -- "$dest"
-      RETIRES=$((RETIRES + 1))
-    else
-      remplacer "$TARGET_BACKUP/fichiers/$rel" "$dest" "$actuel" "${ORIGINAUX[i]}"
-      if [[ "$DRY_RUN" -eq 0 && -n "${PERMISSIONS_ORIG[i]}" && "${PERMISSIONS_ORIG[i]}" =~ ^[0-7]{3,4}$ && ! -L "$dest" ]]; then
-        chmod "${PERMISSIONS_ORIG[i]}" "$dest" 2>/dev/null || true
-      fi
-      RESTAURES=$((RESTAURES + 1))
-    fi
+
+    case "$action" in
+      retirer)
+        run unlink -- "$dest"
+        RETIRES=$((RETIRES + 1))
+        ;;
+      chmod)
+        log_info "Correction des permissions sans réécriture du contenu : $dest -> ${PERMISSIONS_ORIG[i]}"
+        if _appliquer_et_verifier_permissions "$dest" "${PERMISSIONS_ORIG[i]}"; then
+          PERMS_CORRIGEES=$((PERMS_CORRIGEES + 1))
+        else
+          ERR_RESTAURATION=$((ERR_RESTAURATION + 1))
+        fi
+        ;;
+      restaurer)
+        remplacer "$TARGET_BACKUP/fichiers/$rel" "$dest" "$actuel" "${ORIGINAUX[i]}"
+        if [[ "${ORIGINAUX[i]}" == fichier-* ]] && _mode_octal_valide "${PERMISSIONS_ORIG[i]}"; then
+          if ! _appliquer_et_verifier_permissions "$dest" "${PERMISSIONS_ORIG[i]}"; then
+            ERR_RESTAURATION=$((ERR_RESTAURATION + 1))
+          fi
+        fi
+        RESTAURES=$((RESTAURES + 1))
+        ;;
+    esac
+
     if [[ "$DRY_RUN" -eq 1 ]]; then
       RPT_CONFIGS_TO_DEPLOY=$((RPT_CONFIGS_TO_DEPLOY + 1))
     else
@@ -409,7 +528,7 @@ main() {
     log_info "=== Vérification d'intégrité (lecture seule) ==="
     preparer_plan
     log_ok "Sauvegarde intègre : $TARGET_BACKUP"
-    log_info "Fichiers à restaurer/retirer : $N | Déjà conformes : $IGNORES | Conflits actuels : $CONFLITS"
+    log_info "Fichiers à restaurer/corriger/retirer : $N | Déjà conformes : $IGNORES | Conflits actuels : $CONFLITS"
     exit "$EXIT_OK"
   fi
 
@@ -424,7 +543,11 @@ main() {
   preparer_plan
   restaurer
 
-  log_info "Restaurations : $RESTAURES | Retraits : $RETIRES | Déjà conformes : $IGNORES | Conflits : $CONFLITS"
+  log_info "Restaurations : $RESTAURES | Permissions corrigées : $PERMS_CORRIGEES | Retraits : $RETIRES | Déjà conformes : $IGNORES | Conflits : $CONFLITS"
+  if [[ "$ERR_RESTAURATION" -gt 0 || "$RPT_ERRORS" -gt 0 ]]; then
+    afficher_rapport_final "Restauration terminée avec erreurs"
+    exit "$EXIT_ERR"
+  fi
   if [[ "$DRY_RUN" -eq 1 ]]; then
     afficher_rapport_final "Simulation de restauration réussie"
     log_info "Pour appliquer réellement : bash rollback/rollback-shell.sh --backup \"$TARGET_BACKUP\" --apply"
