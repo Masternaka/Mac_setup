@@ -305,32 +305,34 @@ preparer_plan() {
 
   [[ -r "$manifest" ]] || arreter "Manifeste illisible : $manifest"
 
+  IFS= read -r entete < "$manifest" || arreter "Manifeste vide."
+  case "$entete" in
+    $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie')
+      format_ver=2
+      [[ -f "$sceau" && ! -L "$sceau" ]] || arreter "Sauvegarde incomplète : empreinte du manifeste absente (manifest.sha256)."
+      somme="$(empreinte "$manifest")"
+      [[ "$somme" == "$(< "$sceau")" ]] || arreter "Manifeste altéré ou corrompu (empreinte SHA-256 non conforme)."
+      log_ok "Manifeste v2 vérifié (empreinte SHA-256 valide)."
+      ;;
+    $'etat\trelatif\tdestination\tavant\tdeploie')
+      format_ver=1
+      [[ -f "$sceau" && ! -L "$sceau" ]] || arreter "Sauvegarde incomplète : empreinte du manifeste absente (manifest.sha256)."
+      somme="$(empreinte "$manifest")"
+      [[ "$somme" == "$(< "$sceau")" ]] || arreter "Manifeste altéré ou corrompu (empreinte SHA-256 non conforme)."
+      log_ok "Manifeste v1 vérifié (empreinte SHA-256 valide)."
+      ;;
+    $'etat\trelatif\tdestination')
+      format_ver=0
+      [[ ! -e "$sceau" ]] || arreter "Format de sauvegarde incohérent (manifeste v0 avec sceau présent)."
+      log_warn "Ancien manifeste v0 sans empreintes : vérification du contenu limitée."
+      ;;
+    *)
+      arreter "Format de manifeste inconnu ou corrompu."
+      ;;
+  esac
+
   {
-    IFS= read -r entete || arreter "Manifeste vide."
-    case "$entete" in
-      $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie')
-        format_ver=2
-        [[ -f "$sceau" && ! -L "$sceau" ]] || arreter "Sauvegarde incomplète : empreinte du manifeste absente (manifest.sha256)."
-        somme="$(empreinte "$manifest")"
-        [[ "$somme" == "$(< "$sceau")" ]] || arreter "Manifeste altéré ou corrompu (empreinte SHA-256 non conforme)."
-        log_ok "Manifeste v2 vérifié (empreinte SHA-256 valide)."
-        ;;
-      $'etat\trelatif\tdestination\tavant\tdeploie')
-        format_ver=1
-        [[ -f "$sceau" && ! -L "$sceau" ]] || arreter "Sauvegarde incomplète : empreinte du manifeste absente (manifest.sha256)."
-        somme="$(empreinte "$manifest")"
-        [[ "$somme" == "$(< "$sceau")" ]] || arreter "Manifeste altéré ou corrompu (empreinte SHA-256 non conforme)."
-        log_ok "Manifeste v1 vérifié (empreinte SHA-256 valide)."
-        ;;
-      $'etat\trelatif\tdestination')
-        format_ver=0
-        [[ ! -e "$sceau" ]] || arreter "Format de sauvegarde incohérent (manifeste v0 avec sceau présent)."
-        log_warn "Ancien manifeste v0 sans empreintes : vérification du contenu limitée."
-        ;;
-      *)
-        arreter "Format de manifeste inconnu ou corrompu."
-        ;;
-    esac
+    IFS= read -r _ || arreter "Manifeste vide."
 
     while IFS= read -r ligne || [[ -n "$ligne" ]]; do
       [[ -z "$ligne" ]] && continue

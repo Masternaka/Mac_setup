@@ -388,7 +388,7 @@ t08_idempotent() {
   run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --zshrc-policy remplacer >/dev/null
   local out
   out="$(run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --zshrc-policy remplacer)"
-  if printf '%s' "$out" | grep -q "Configs à jour"; then
+  if grep -q "Configs à jour" <<< "$out"; then
     pass "08. Deux installations successives (idempotence)"
   else
     fail "08. Deux installations successives (idempotence)"
@@ -454,7 +454,7 @@ t12_git_dirty() {
   touch "$FAKE_HOME/.oh-my-zsh/.git/fake_dirty"
   local out
   out="$(run_in_env bash "$PROJECT_DIR/scripts/update-shell.sh" --apply --brew-mode ignorer)"
-  if printf '%s' "$out" | grep -q "modifications locales"; then
+  if grep -q "modifications locales" <<< "$out"; then
     pass "12. Dépôt Git avec modifications locales ignoré"
   else
     fail "12. Dépôt Git avec modifications locales"
@@ -567,7 +567,7 @@ t19_rollback_repeat() {
   run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply >/dev/null
   local out
   out="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply)"
-  if printf '%s' "$out" | grep -q "Aucun fichier à modifier"; then
+  if grep -q "Aucun fichier à modifier" <<< "$out"; then
     pass "19. Restauration répétée idempotente"
   else
     fail "19. Restauration répétée"
@@ -717,7 +717,7 @@ t29_reports() {
   nouvel_env "t29"
   local out
   out="$(run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --profile minimal)"
-  if printf '%s' "$out" | grep -q "RAPPORT FINAL" && printf '%s' "$out" | grep -q "SIMULATION"; then
+  if grep -q "RAPPORT FINAL" <<< "$out" && grep -q "SIMULATION" <<< "$out"; then
     pass "29. Format du rapport final vérifié"
   else
     fail "29. Format du rapport final"
@@ -730,6 +730,7 @@ t29_reports() {
 t30_preserve_personal() {
   nouvel_env "t30"
   echo 'export MY_LOCAL="ok"' > "$FAKE_HOME/.zshrc.local"
+  # shellcheck disable=SC2016
   echo 'export NVM_DIR="$HOME/.nvm"' > "$FAKE_HOME/.zshrc"
   run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile minimal --zshrc-policy conserver >/dev/null
   if [[ "$(cat "$FAKE_HOME/.zshrc.local")" == 'export MY_LOCAL="ok"' ]] && grep -q 'NVM_DIR' "$FAKE_HOME/.zshrc"; then
@@ -793,6 +794,7 @@ t31_lock_init_and_recovery_race() {
 # ==============================================================================
 t32_zshrc_cancel_before_install() {
   nouvel_env "t32a"
+  # shellcheck disable=SC2016
   echo 'export NVM_DIR="$HOME/.nvm"' > "$FAKE_HOME/.zshrc"
   local rc=0
   run_in_env_pty "4" bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal >/dev/null 2>&1 || rc=$?
@@ -841,10 +843,10 @@ t33_sessions_vs_backups() {
   list_out="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --list)"
   verify_out="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --verify)"
 
-  if ! printf '%s' "$list_out" | grep -q "format: v2" \
-     || ! printf '%s' "$list_out" | grep -q "profil: terminal" \
-     || ! printf '%s' "$list_out" | grep -q "profil: ia" \
-     || ! printf '%s' "$verify_out" | grep -q "Sauvegarde intègre"; then
+  if ! grep -q "format: v2" <<< "$list_out" \
+     || ! grep -q "profil: terminal" <<< "$list_out" \
+     || ! grep -q "profil: ia" <<< "$list_out" \
+     || ! grep -q "Sauvegarde intègre" <<< "$verify_out"; then
     fail "33. Distinction sessions vs sauvegardes restaurables"
     return
   fi
@@ -871,9 +873,9 @@ t34_brew_casks_only_selection() {
   # Combinaison casks seuls via le profil personnalisé interactif :
   # CLI=n, Casks=o, IA=n, Apps=n, Git=n, Yazi=n, Configs=n
   out_casks_only="$(run_in_env_pty "n|o|n|n|n|n|n" bash "$PROJECT_DIR/scripts/setup-shell.sh" --profile personnalise)"
-  if ! printf '%s' "$out_casks_only" | grep -q "brew install --cask ghostty" \
-     || ! printf '%s' "$out_casks_only" | grep -q "brew install --cask font-jetbrains-mono-nerd-font" \
-     || printf '%s' "$out_casks_only" | grep -q "brew install starship"; then
+  if ! grep -q "brew install --cask ghostty" <<< "$out_casks_only" \
+     || ! grep -q "brew install --cask font-jetbrains-mono-nerd-font" <<< "$out_casks_only" \
+     || grep -q "brew install starship" <<< "$out_casks_only"; then
     fail "34. Profil personnalisé casks seuls inclut des formules CLI ou manque un cask"
     return
   fi
@@ -904,10 +906,10 @@ t34_brew_casks_only_selection() {
     traiter_brewfile "$1/config/Brewfile" "manquants" 0 0
   ' _ "$PROJECT_DIR")"
 
-  if printf '%s' "$out_cli_only" | grep -q "brew install starship" \
-     && ! printf '%s' "$out_cli_only" | grep -q "brew install --cask ghostty" \
-     && printf '%s' "$out_both" | grep -q "brew install starship" \
-     && printf '%s' "$out_both" | grep -q "brew install --cask ghostty" \
+  if grep -q "brew install starship" <<< "$out_cli_only" \
+     && ! grep -q "brew install --cask ghostty" <<< "$out_cli_only" \
+     && grep -q "brew install starship" <<< "$out_both" \
+     && grep -q "brew install --cask ghostty" <<< "$out_both" \
      && [[ -z "$out_none" ]]; then
     pass "34. Séparation formules CLI / casks vérifiée sur les 4 combinaisons"
   else
@@ -931,7 +933,7 @@ t35_rollback_permissions() {
 
   local sim_out
   sim_out="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --dry-run)"
-  if ! printf '%s' "$sim_out" | grep -q "Écart de permissions" \
+  if ! grep -q "Écart de permissions" <<< "$sim_out" \
      || [[ "$(stat -f '%Lp' "$FAKE_HOME/.zshrc")" != "644" ]]; then
     fail "35. Simulation ne signale pas l'écart de permissions ou modifie le fichier"
     return

@@ -85,37 +85,37 @@ detecter_outils_zshrc() {
   local contenu_actif
   contenu_actif="$(grep -Ev '^[[:space:]]*#' "$fichier" 2>/dev/null || true)"
 
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(NVM_DIR|nvm\.sh|\bnvm\b)'; then
+  if grep -Eiq '(NVM_DIR|nvm\.sh|\bnvm\b)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("NVM (Node Version Manager)")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(\bnode\b|\bnpm\b|\bpnpm\b|\byarn\b|\bfnm\b|\bvolta\b)'; then
+  if grep -Eiq '(\bnode\b|\bnpm\b|\bpnpm\b|\byarn\b|\bfnm\b|\bvolta\b)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Node.js / gestionnaire JS")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(PYENV_ROOT|\bpyenv\b)'; then
+  if grep -Eiq '(PYENV_ROOT|\bpyenv\b)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Pyenv")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(\bpython3?\b|VIRTUAL_ENV|pipx|poetry|\buv\b)'; then
+  if grep -Eiq '(\bpython3?\b|VIRTUAL_ENV|pipx|poetry|\buv\b)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Python")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(conda initialize|\bconda\b|miniconda|anaconda|mamba)'; then
+  if grep -Eiq '(conda initialize|\bconda\b|miniconda|anaconda|mamba)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Conda / Mamba")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(/opt/homebrew|/usr/local/bin/brew|brew shellenv)'; then
+  if grep -Eiq '(/opt/homebrew|/usr/local/bin/brew|brew shellenv)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Homebrew")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(SDKMAN_DIR|sdkman-init\.sh)'; then
+  if grep -Eiq '(SDKMAN_DIR|sdkman-init\.sh)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("SDKMAN")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(ANDROID_HOME|ANDROID_SDK_ROOT|platform-tools)'; then
+  if grep -Eiq '(ANDROID_HOME|ANDROID_SDK_ROOT|platform-tools)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Android SDK")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(\.cargo/env|CARGO_HOME|\brustup\b)'; then
+  if grep -Eiq '(\.cargo/env|CARGO_HOME|\brustup\b)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Cargo / Rust")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eiq '(GOPATH|GOROOT|/go/bin)'; then
+  if grep -Eiq '(GOPATH|GOROOT|/go/bin)' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Go")
   fi
-  if printf '%s\n' "$contenu_actif" | grep -Eq '(^|[[:space:]])(export[[:space:]]+)?PATH='; then
+  if grep -Eq '(^|[[:space:]])(export[[:space:]]+)?PATH=' <<< "$contenu_actif"; then
     ZSHRC_OUTILS_DETECTES+=("Variables PATH personnalisées")
   fi
 }
@@ -140,7 +140,7 @@ comparer_zshrc_securise() {
   if command -v diff >/dev/null 2>&1; then
     # Utilisation de substitution de processus en lecture seule (compatible Bash 3.2)
     diff -u \
-      --label "~/.zshrc (actuel, secrets masqués)" \
+      --label '~/.zshrc (actuel, secrets masqués)' \
       --label "config/zshrc (Mac_setup)" \
       <(_filtrer_secrets_flux < "$actuel") \
       <(_filtrer_secrets_flux < "$nouveau") || true
@@ -165,30 +165,30 @@ decider_action_zshrc() {
 
   case "$etat" in
     absent)
-      log_info "~/.zshrc absent : déploiement de la configuration Mac_setup prévu."
+      log_info '~/.zshrc absent : déploiement de la configuration Mac_setup prévu.'
       ZSHRC_DECISION="remplacer"
       return 0
       ;;
     identique)
-      log_ok "~/.zshrc est déjà identique à la configuration Mac_setup."
+      log_ok '~/.zshrc est déjà identique à la configuration Mac_setup.'
       ZSHRC_DECISION="remplacer"
       return 0
       ;;
     dossier)
-      arreter "~/.zshrc est un dossier (un fichier est attendu)."
+      arreter '~/.zshrc est un dossier (un fichier est attendu).'
       ;;
   esac
 
   # Fichier existant différent (personnalisé, géré mais modifié, ou lien symbolique)
   case "$etat" in
     lien_symbolique)
-      log_warn "~/.zshrc est un lien symbolique vers : $(readlink -- "$dest" 2>/dev/null || echo 'inconnu')"
+      log_warn "Le fichier ~/.zshrc est un lien symbolique vers : $(readlink -- "$dest" 2>/dev/null || echo 'inconnu')"
       ;;
     lien_casse)
-      log_warn "~/.zshrc est un lien symbolique cassé."
+      log_warn '~/.zshrc est un lien symbolique cassé.'
       ;;
     gere_modifie)
-      log_warn "~/.zshrc semble géré par Mac_setup mais a été modifié depuis le dernier déploiement."
+      log_warn '~/.zshrc semble géré par Mac_setup mais a été modifié depuis le dernier déploiement.'
       ;;
     personnalise)
       log_warn "Une configuration ~/.zshrc personnalisée a été détectée."
@@ -209,7 +209,7 @@ decider_action_zshrc() {
   fi
 
   if [[ -f "$HOME/.zshrc.local" ]]; then
-    log_ok "~/.zshrc.local détecté : il sera intégralement préservé et chargé automatiquement."
+    log_ok '~/.zshrc.local détecté : il sera intégralement préservé et chargé automatiquement.'
   else
     log_info "Astuce : tes réglages personnels peuvent être placés dans ~/.zshrc.local (jamais écrasé)."
   fi
@@ -247,7 +247,7 @@ decider_action_zshrc() {
     printf '    1. Conserver la configuration actuelle (défaut)\n'
     printf '    2. Comparer les configurations (secrets masqués)\n'
     printf '    3. Sauvegarder et remplacer la configuration\n'
-    printf '    4. Annuler toute l’opération\n'
+    printf "    4. Annuler toute l'opération\n"
     echo ""
     if ! choix="$(lire_reponse '  Ton choix [1] : ')"; then
       log_warn "Fin d'entrée détectée : conservation de ~/.zshrc par sécurité."

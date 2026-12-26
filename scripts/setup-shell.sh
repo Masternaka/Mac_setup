@@ -536,11 +536,11 @@ preparer_copie() {
     if [[ "$ZSHRC_DECISION_PRISE" -eq 1 ]]; then
       if [[ "$avant" != "$ZSHRC_EMPREINTE_DECISION" ]]; then
         if [[ "$ZSHRC_DECISION_VALEUR" == "conserver" ]]; then
-          log_warn "~/.zshrc a changé depuis la décision initiale ; conservation maintenue."
+          log_warn "Le fichier ~/.zshrc a changé depuis la décision initiale ; conservation maintenue."
           RPT_IGNORED=$((RPT_IGNORED + 1))
           return 0
         fi
-        arreter "~/.zshrc a été modifié entre la décision initiale et le déploiement ; remplacement interrompu par sécurité."
+        arreter "Le fichier ~/.zshrc a été modifié entre la décision initiale et le déploiement ; remplacement interrompu par sécurité."
       fi
       case "$ZSHRC_DECISION_VALEUR" in
         conserver)

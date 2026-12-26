@@ -218,7 +218,7 @@ afficher_entete_menu() {
   echo ""
   printf '   8. Vérifier les mises à jour\n'
   printf '   9. Mettre à jour les composants\n'
-  printf '  10. Vérifier l’intégrité des sauvegardes\n'
+  printf "  10. Vérifier l'intégrité des sauvegardes\n"
   echo ""
   printf '  %s── SAUVEGARDES ──────────────────────────────%s\n' "$C_DIM" "$C_RESET"
   echo ""
@@ -244,10 +244,10 @@ action_verifier_conflits() {
     if [[ "$rel" == ".zshrc" ]]; then
       etat="$(analyser_etat_zshrc "$dest" "$CONFIG_DIR/$src")"
       case "$etat" in
-        absent) log_info "~/.zshrc absent (aucun conflit)" ;;
-        identique) log_ok "~/.zshrc identique au projet" ;;
+        absent) log_info '~/.zshrc absent (aucun conflit)' ;;
+        identique) log_ok '~/.zshrc identique au projet' ;;
         *)
-          log_warn "~/.zshrc en conflit potentiel (état : $etat)"
+          log_warn "Le fichier ~/.zshrc est en conflit potentiel (état : $etat)"
           if [[ -f "$dest" ]]; then
             detecter_outils_zshrc "$dest"
             local nb="${#ZSHRC_OUTILS_DETECTES[@]}"
