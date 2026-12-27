@@ -70,6 +70,22 @@ Assistant et scripts de configuration pour personnaliser de manière **sûre, mo
 
 ---
 
+## Préparer un Mac vierge ou une VM
+
+Depuis la racine du projet, lance `bash mac-setup.sh` et choisis **15** pour simuler la préparation. Aucun installateur n’est téléchargé en simulation.
+
+Pour installer les prérequis sur le Mac cible, lance `bash mac-setup.sh --apply` avec un compte utilisateur normal disposant des droits d’administration, puis choisis **15**. Une connexion Internet est nécessaire.
+
+1. Si les outils Apple manquent, confirme le lancement de [l’installateur Apple](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools). Termine l’installation dans la fenêtre macOS, puis réponds **o** dans le terminal pour revérifier les outils et Git.
+2. Si Homebrew manque, confirme son installation. L’assistant télécharge [l’installateur officiel épinglé](https://github.com/Homebrew/install/blob/1df8e3f87f3a84ebc3ec2ebde1e17fcd44909b68/install.sh) dans un dossier temporaire privé et vérifie son empreinte SHA-256 avant exécution. Homebrew peut demander une confirmation supplémentaire et un mot de passe administrateur. L’empreinte couvre le script initial uniquement.
+3. Après validation, quitte le mode application avec **0**. Relance `bash mac-setup.sh` et utilise **1** pour le diagnostic, puis **3** pour simuler le profil Terminal.
+
+Le choix 15 ne déploie aucun profil. Il conserve les prérequis déjà fonctionnels et s’arrête si une installation existante paraît incomplète. Les répertoires Homebrew habituels sont détectés hors du PATH pour la durée de l’exécution. Suis les instructions finales de Homebrew pour tes futurs terminaux.
+
+La restauration du projet conserve les outils Apple et Homebrew. Pour retirer ces composants, consulte les procédures [Apple](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) et [Homebrew](https://docs.brew.sh/FAQ#how-do-i-uninstall-homebrew). Vérifie aussi les [versions prises en charge par Homebrew](https://docs.brew.sh/Installation#macos-requirements) avant de préparer un ancien Mac.
+
+Si un prérequis logiciel manque, la simulation d’installation affiche le plan et termine avec le **code 3**. Sans Homebrew fonctionnel, la liste des paquets reste indicative. Les contrôles de sécurité restent bloquants. Le diagnostic, la maintenance et l’application exigent les prérequis de leur sélection. Le profil `minimal` permet de ne traiter que les configurations.
+
 ## Guide de démarrage rapide
 
 ### Option A — Assistant interactif (recommandé)

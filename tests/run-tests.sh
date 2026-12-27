@@ -188,6 +188,7 @@ if [[ "${1:-}" == "-C" ]]; then
   esac
 fi
 if [[ "${1:-}" == "--version" ]]; then
+  [[ "${FAKE_GIT_FAIL:-0}" != vide ]] || exit 0
   echo "git version 2.45.0 (simulé)"
   exit 0
 fi
@@ -371,8 +372,10 @@ t11_git_error() {
   nouvel_env "t11"
   local rc=0
   FAKE_GIT_FAIL=1 run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --brew-mode ignorer --zshrc-policy remplacer >/dev/null 2>&1 || rc=$?
-  if [[ "$rc" -ne 0 ]]; then
-    pass "11. Erreur Git détectée (code $rc)"
+  local statut=0 sortie
+  sortie="$(FAKE_GIT_FAIL=vide run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --status --brew-mode ignorer 2>&1)" || statut=$?
+  if [[ "$rc" -eq 3 && "$statut" -eq 3 && "$sortie" == *"version invalide"* && "$sortie" != *"Git opérationnel"* ]]; then
+    pass "11. Git en erreur ou sans version bloqué (code 3)"
   else
     fail "11. Erreur Git non détectée"
   fi
@@ -564,14 +567,21 @@ t24_lock_stale() {
 }
 
 # ==============================================================================
-# 25. Absence de dépendance (Homebrew absent quand requis)
+# 25. Ne jamais retirer le faux brew : le chemin de secours pourrait viser l’hôte.
 # ==============================================================================
 t25_missing_dep() {
   nouvel_env "t25"
-  rm -f "$FAKE_BIN/brew"
-  local rc=0
-  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal --zshrc-policy remplacer >/dev/null 2>&1 || rc=$?
-  [[ "$rc" -eq 3 ]] && pass "25. Absence de dépendance bloquée (code 3)" || fail "25. Absence de dépendance (rc=$rc)"
+  local rc=0 simulation=0 sortie
+  sortie="$(FAKE_BREW_FAIL=1 FAKE_GIT_FAIL=vide run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --dry-run --profile terminal 2>&1)" || simulation=$?
+  FAKE_BREW_FAIL=1 run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile terminal --zshrc-policy remplacer >/dev/null 2>&1 || rc=$?
+  if [[ "$rc" -eq 3 && "$simulation" -eq 3 && "$sortie" == *"Formule à vérifier (manquants) : starship"* &&
+        "$sortie" == *"git clone"* && "$sortie" == *"Configs à déployer"* &&
+        "$sortie" == *"Simulation indicative"* && "$sortie" != *"Pour appliquer réellement"* &&
+        ! -e "$FAKE_HOME/.mac-setup-backups" && ! -e "$FAKE_HOME/.zshrc" ]]; then
+    pass "25. Plan indicatif complet et application bloquée avant écriture"
+  else
+    fail "25. Prérequis indisponibles (simulation=$simulation, application=$rc)"
+  fi
 }
 
 # ==============================================================================

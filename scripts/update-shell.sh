@@ -50,6 +50,7 @@ source "$SCRIPT_DIR/lib/verrou.inc"
 source "$SCRIPT_DIR/lib/inventaire.inc"
 source "$SCRIPT_DIR/lib/homebrew.inc"
 source "$SCRIPT_DIR/lib/git-plugins.inc"
+source "$SCRIPT_DIR/lib/diagnostic.inc"
 
 # --- Modes et options ---
 DRY_RUN=1
@@ -143,30 +144,17 @@ parse_args() {
 
 # --- Prérequis ---
 check_prerequisites() {
-  local missing=0
-
+  local besoin_brew=1
   if [[ -z "${HOME:-}" || ! -d "$HOME" ]]; then
     log_error "Variable HOME invalide ou dossier utilisateur introuvable."
     exit "$EXIT_PREREQ"
   fi
-
-  if [[ "$BREW_MODE" != "ignorer" ]]; then
-    if ! command -v brew >/dev/null 2>&1; then
-      log_error "Homebrew n'est pas détecté dans le PATH."
-      missing=1
-    else
-      log_ok "Homebrew détecté : $(command -v brew)"
-    fi
+  if [[ "$BREW_MODE" == ignorer ]]; then
+    besoin_brew=0
   fi
-
-  if ! command -v git >/dev/null 2>&1; then
-    log_error "Git n'est pas détecté dans le PATH."
-    missing=1
-  else
-    log_ok "Git détecté : $(command -v git)"
-  fi
-
-  if [[ "$missing" -ne 0 ]]; then
+  verifier_prerequis_logiciels "$besoin_brew" 1
+  afficher_bilan_prerequis "$besoin_brew" 1
+  if [[ "$PREREQUIS_MANQUANTS" -gt 0 ]]; then
     exit "$EXIT_PREREQ"
   fi
 }
@@ -246,6 +234,7 @@ update_yazi_section() {
 # --- Point d'entrée ---
 main() {
   parse_args "$@"
+  check_prerequisites
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log_info "Mode SIMULATION actif (--dry-run par défaut). Aucune modification ne sera effectuée."
@@ -254,8 +243,6 @@ main() {
     acquerir_verrou "update-shell"
     init_log_file "update-shell"
   fi
-
-  check_prerequisites
 
   local err_etapes=0
   update_brew_section || err_etapes=$((err_etapes + 1))

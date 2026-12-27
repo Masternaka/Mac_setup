@@ -149,6 +149,22 @@ traiter_brewfile() {
 
   lire_brewfile "$fichier" || return 1
 
+  if [[ "$DRY_RUN" -eq 1 && "${BREW_DISPONIBLE:-1}" -eq 0 ]]; then
+    local paquet
+    log_warn "Inventaire indicatif de $fichier : présence et mises à jour non vérifiables."
+    if [[ "${#BREW_FORMULAS[@]}" -gt 0 ]]; then
+      for paquet in "${BREW_FORMULAS[@]}"; do
+        log_info "[SIMULATION] Formule à vérifier ($mode) : $paquet"
+      done
+    fi
+    if [[ "$inclure_casks" -eq 1 && "${#BREW_CASKS[@]}" -gt 0 ]]; then
+      for paquet in "${BREW_CASKS[@]}"; do
+        log_info "[SIMULATION] Cask à vérifier ($mode) : $paquet"
+      done
+    fi
+    return 0
+  fi
+
   if [[ "$BREW_ETAT_CHARGE" -eq 0 ]]; then
     local besoin_outdated=0
     if [[ "$mode" == "maj" ]]; then

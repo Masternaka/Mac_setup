@@ -69,7 +69,7 @@ MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 | 8 | Deux installations successives (idempotence) | À exécuter en jetable | Oui (`t08`) |
 | 9 | Interruption pendant installation (`SIGTERM`) | À exécuter en jetable | Oui (`t09`) |
 | 10 | Erreur Homebrew | À exécuter en jetable | Oui (`t10`) |
-| 11 | Erreur Git | À exécuter en jetable | Oui (`t11`) |
+| 11 | Git en erreur ou version vide | À exécuter en jetable | Oui (`t11`) |
 | 12 | Dépôt Git avec modifications locales | À exécuter en jetable | Oui (`t12`) |
 | 13 | Provenance Git incorrecte | À exécuter en jetable | Oui (`t13`) |
 | 14 | Sauvegarde valide (`--verify`) | À exécuter en jetable | Oui (`t14`) |
@@ -83,9 +83,21 @@ MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 | 22 | Permissions insuffisantes | À exécuter en jetable | Oui (`t22`) |
 | 23 | Verrou déjà présent (actif) | À exécuter en jetable | Oui (`t23`) |
 | 24 | Verrou abandonné | À exécuter en jetable | Oui (`t24`) |
-| 25 | Absence de dépendance | À exécuter en jetable | Oui (`t25`) |
+| 25 | Homebrew inutilisable, simulation indicative et blocage avant écriture | À exécuter en jetable | Oui (`t25`) |
 | 26 | Annulation par l'utilisateur | À exécuter en jetable | Oui (`t26`) |
 | 27 | Fin d'entrée standard (EOF) | À exécuter en jetable | Oui (`t27`) |
 | 28 | Vérification des codes de sortie | À exécuter en jetable | Oui (`t28`) |
 | 29 | Vérification des rapports finaux | À exécuter en jetable | Oui (`t29`) |
 | 30 | Conservation des fichiers personnels | À exécuter en jetable | Oui (`t30`) |
+
+## Préparation d’une VM vierge depuis le choix 15
+
+Sur une VM avec instantané, avant la suite automatisée, vérifier les cas suivants.
+
+- En simulation, le choix 15 annonce les étapes sans fenêtre Apple ni téléchargement.
+- En mode application, refuser chaque installation à son invite et vérifier que la suite ne démarre pas.
+- Accepter les outils Apple, terminer le dialogue macOS et demander la revérification. Git doit afficher une version avant toute proposition d’installation Homebrew.
+- Accepter Homebrew, vérifier la validation de l’empreinte et le diagnostic final. Relancer le choix 15 pour vérifier qu’aucune installation n’est proposée une seconde fois.
+- Quitter puis rouvrir en simulation. Vérifier les choix 1 et 3 dans un terminal où Homebrew est hors du PATH.
+
+La suite automatisée ne lance aucun de ces installateurs. Restaurer l’instantané pour retrouver la VM vierge.

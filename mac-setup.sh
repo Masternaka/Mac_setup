@@ -19,7 +19,9 @@
 # Effets sur le système :
 #   Aucun en mode simulation (défaut). En mode --apply, délègue aux scripts
 #   spécialisés (scripts/setup-shell.sh, scripts/update-shell.sh,
-#   rollback/rollback-shell.sh) après confirmation explicite.
+#   rollback/rollback-shell.sh) après confirmation explicite. Sur un Mac vierge,
+#   le choix 15 peut lancer les installateurs Apple et Homebrew (réseau requis).
+#   Ces prérequis ne sont pas supprimés par la restauration du projet.
 #
 # Retour arrière :
 #   Accessible depuis la section SAUVEGARDES du menu ou via :
@@ -71,6 +73,9 @@ Options :
   --check          Alias de --status
   --log            Active le journal persistant pour les opérations --apply
   -h, --help       Affiche cette aide
+
+Choix 15 : prépare les outils Apple et Homebrew sur le Mac cible.
+Avec --apply, chaque installation requiert une confirmation locale.
 
 Exemples :
   bash mac-setup.sh
@@ -157,14 +162,117 @@ pause_retour_menu() {
 }
 
 detecter_etat_homebrew_court() {
-  if command -v brew >/dev/null 2>&1; then
-    local prefixe
-    prefixe="$(brew --prefix 2>/dev/null || echo '?')"
-    printf 'Installé (%s)' "$prefixe"
-  else
+  local chemin prefixe
+  if ! chemin="$(trouver_homebrew)"; then
     printf 'Non détecté'
+  elif ! prefixe="$("$chemin" --prefix 2>/dev/null)" || [[ "$prefixe" != /* ]]; then
+    printf 'À vérifier (%s)' "$chemin"
+  elif ! command -v brew >/dev/null 2>&1; then
+    printf 'Hors PATH (%s)' "$chemin"
+  else
+    printf 'Installé (%s)' "$prefixe"
   fi
 }
+
+# Version épinglée de l’installateur officiel. Mettre à jour les deux valeurs ensemble.
+installer_homebrew_officiel() (
+  local revision="1df8e3f87f3a84ebc3ec2ebde1e17fcd44909b68"
+  local attendu="1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
+  local somme utilisateur
+  utilisateur="$(/usr/bin/id -un)" || return 1
+  [[ "$DRY_RUN" -eq 0 && -t 0 && "$EUID" -ne 0 ]] || return 1
+  dossier="$(run /usr/bin/mktemp -d /private/tmp/mac-setup-brew.XXXXXXXX)" || return 1
+  [[ "$dossier" == /private/tmp/mac-setup-brew.???????? && -d "$dossier" && ! -L "$dossier" ]] || return 1
+  fichier="$dossier/install.sh"
+  trap 'run /bin/rm -f -- "$fichier" && run /bin/rmdir "$dossier"' EXIT
+  trap 'exit 1' HUP INT TERM
+  run /usr/bin/curl -q --fail --silent --show-error --proto '=https' --max-time 90 \
+    --output "$fichier" "https://raw.githubusercontent.com/Homebrew/install/$revision/install.sh" || return 1
+  somme="$(/usr/bin/shasum -a 256 "$fichier")" || return 1
+  if [[ "${somme%% *}" != "$attendu" ]]; then
+    log_error "Empreinte SHA-256 inattendue. Installateur Homebrew refusé."
+    return 1
+  fi
+  log_ok "Empreinte de l’installateur Homebrew vérifiée."
+  run /usr/bin/env -i HOME="$HOME" USER="$utilisateur" SHELL=/bin/zsh \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM="${TERM:-dumb}" INTERACTIVE=1 /bin/bash "$fichier"
+)
+
+# Isoler les ajustements du PATH et revérifier après chaque installateur.
+guider_preparation() (
+  local reponse apple_lance=0 brew_lance=0
+  local outil
+  if [[ "$(uname -s)" != Darwin || "$EUID" -eq 0 ]]; then
+    log_error "Utilise un compte utilisateur macOS normal pour préparer ce Mac."
+    return 0
+  fi
+  while true; do
+    verifier_prerequis_logiciels 1 1 plan
+    if [[ "$PREREQUIS_MANQUANTS" -eq 0 ]]; then
+      log_ok "Prérequis prêts. Utilise le choix 1 pour le diagnostic complet."
+      return 0
+    fi
+    if [[ "$OUTILS_APPLE_DISPONIBLES" -eq 0 ]]; then
+      if [[ "$apple_lance" -eq 0 && ( -d /Library/Developer/CommandLineTools || -d /Applications/Xcode.app ) ]]; then
+        log_warn "Outils Apple déjà présents ou incomplets. Vérifie la sélection active avant de continuer."
+        afficher_bilan_prerequis 1 1
+        return 0
+      fi
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        run /usr/bin/xcode-select --install
+        log_info "[SIMULATION] Attendre la confirmation Apple, puis revérifier les outils et Git."
+      elif [[ "$apple_lance" -eq 0 ]]; then
+        confirmer_operation_sensible "Installer les Command Line Tools avec Apple" || return 0
+        if ! run /usr/bin/xcode-select --install; then
+          log_error "Impossible de lancer l’installation Apple. Vérifie les outils déjà présents."
+          return 0
+        fi
+        apple_lance=1
+      fi
+      if [[ "$DRY_RUN" -eq 0 ]]; then
+        if ! reponse="$(lire_reponse '  Termine l’installation Apple. Revérifier maintenant ? [o/N] : ')"; then
+          return 0
+        fi
+        [[ "$reponse" == o || "$reponse" == O ]] || return 0
+        continue
+      fi
+    elif [[ "$GIT_DISPONIBLE" -eq 0 ]]; then
+      afficher_bilan_prerequis 1 1
+      return 0
+    fi
+
+    if [[ "$BREW_DISPONIBLE" -eq 0 ]]; then
+      if trouver_homebrew >/dev/null || [[ -e /opt/homebrew || -L /opt/homebrew ||
+          -e /usr/local/Homebrew || -L /usr/local/Homebrew || -e /usr/local/bin/brew || -L /usr/local/bin/brew ]]; then
+        log_warn "Installation Homebrew existante ou incomplète. Vérifie son état avant de poursuivre."
+        return 0
+      fi
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_info "[SIMULATION] Après validation de Git, télécharger, vérifier et lancer l’installateur officiel Homebrew."
+      elif [[ "$brew_lance" -eq 0 ]]; then
+        for outil in /usr/bin/mktemp /usr/bin/curl /usr/bin/shasum /usr/bin/env /usr/bin/id /bin/bash /bin/rm /bin/rmdir; do
+          if [[ ! -x "$outil" ]]; then
+            log_error "Commande nécessaire à la préparation introuvable : $outil"
+            return 0
+          fi
+        done
+        log_warn "Homebrew peut demander un mot de passe administrateur. La restauration du projet conserve les prérequis."
+        confirmer_operation_sensible "Télécharger et installer Homebrew depuis le dépôt officiel" || return 0
+        if ! installer_homebrew_officiel; then
+          log_error "Installation Homebrew interrompue. Vérifie les messages précédents."
+          return 0
+        fi
+        brew_lance=1
+        continue
+      else
+        log_error "Homebrew reste indisponible après installation. Vérifie les instructions de l’installateur."
+        return 0
+      fi
+    fi
+    log_info "Pour préparer le Mac cible, lance bash mac-setup.sh --apply puis choisis 15."
+    return 0
+  done
+)
 
 afficher_entete_menu() {
   local mode_txt mode_col
@@ -201,6 +309,7 @@ afficher_entete_menu() {
   echo ""
   printf '   1. Analyser mon Mac\n'
   printf '   2. Vérifier les conflits\n'
+  printf '  15. Préparer un Mac vierge (outils Apple et Homebrew)\n'
   echo ""
   printf '  %s── INSTALLATION ─────────────────────────────%s\n' "$C_DIM" "$C_RESET"
   echo ""
@@ -497,12 +606,16 @@ boucle_menu() {
         sous_menu_restaurer
         pause_retour_menu
         ;;
+      15)
+        guider_preparation
+        pause_retour_menu
+        ;;
       0)
         log_info "À bientôt !"
         exit "$EXIT_OK"
         ;;
       *)
-        log_warn "Choix invalide : '$choix'. Choisis un nombre entre 0 et 14."
+        log_warn "Choix invalide : '$choix'. Choisis un nombre entre 0 et 15."
         ;;
     esac
   done

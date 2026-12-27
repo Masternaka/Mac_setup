@@ -42,6 +42,10 @@ installer_repo_git_securise() {
       RPT_PLUGINS_SKIPPED=$((RPT_PLUGINS_SKIPPED + 1))
       return 0
     fi
+    if [[ "$DRY_RUN" -eq 1 && "${GIT_DISPONIBLE:-1}" -eq 0 ]]; then
+      log_warn "[SIMULATION] $nom présent, révision non vérifiable sans Git."
+      return 0
+    fi
     local rev_actuelle
     rev_actuelle="$(GIT_OPTIONAL_LOCKS=0 git -C "$dest" rev-parse --short HEAD 2>/dev/null || echo 'inconnu')"
     log_ok "Déjà installé : $nom ($rev_actuelle)"

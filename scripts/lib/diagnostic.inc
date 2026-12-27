@@ -135,11 +135,115 @@ verifier_installations_partielles() {
   fi
 }
 
+# Le chemin de secours reste limité au processus et à ses enfants.
+trouver_homebrew() {
+  local candidat
+  if command -v brew 2>/dev/null; then
+    return 0
+  fi
+  [[ "$(uname -s)" == Darwin ]] || return 1
+  if [[ "$(uname -m)" == arm64 ]]; then
+    set -- /opt/homebrew/bin/brew /usr/local/bin/brew
+  else
+    set -- /usr/local/bin/brew /opt/homebrew/bin/brew
+  fi
+  for candidat in "$@"; do
+    if [[ -f "$candidat" && -x "$candidat" ]]; then
+      printf '%s' "$candidat"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Seule la prévisualisation du plan accepte des dépendances manquantes.
+_signaler_prerequis() {
+  PREREQUIS_MANQUANTS=$((PREREQUIS_MANQUANTS + 1))
+  if [[ "$1" == plan ]]; then
+    _diag_warn "$2"
+  else
+    _diag_err "$2"
+  fi
+}
+
+verifier_prerequis_logiciels() {
+  local besoin_brew="$1" besoin_git="$2" mode="${3:-strict}"
+  local outils=1 dev="" chemin="" prefixe="" version="" git_bin=""
+  PREREQUIS_MANQUANTS=0
+  BREW_DISPONIBLE=0
+  GIT_DISPONIBLE=0
+
+  if [[ "$(uname -s)" == Darwin ]]; then
+    if dev="$(xcode-select -p 2>/dev/null)" && [[ "$dev" == /* ]] &&
+       [[ -x "$dev/usr/bin/clang" || -x "$dev/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang" ]]; then
+      _diag_ok "Outils Apple (Command Line Tools ou Xcode) : $dev"
+    else
+      outils=0
+      if [[ "$besoin_brew" -eq 1 ]]; then
+        _signaler_prerequis "$mode" "Outils Apple absents ou sélection de développement invalide."
+      else
+        _diag_info "Outils Apple non détectés."
+      fi
+    fi
+  fi
+
+  if chemin="$(trouver_homebrew)"; then
+    if prefixe="$("$chemin" --prefix 2>/dev/null)" && [[ "$prefixe" == /* ]]; then
+      if ! command -v brew >/dev/null 2>&1; then
+        PATH="$PATH:${chemin%/*}"
+        _diag_info "Homebrew hors du PATH : $chemin ajouté pour cette exécution uniquement."
+      fi
+      BREW_DISPONIBLE=1
+      _diag_ok "Homebrew : $chemin (préfixe : $prefixe)"
+      if [[ "$(uname -m)" == arm64 && "$prefixe" == /usr/local ]]; then
+        _diag_warn "Homebrew sous /usr/local sur Apple Silicon. Vérifie si Rosetta est nécessaire."
+      fi
+    elif [[ "$besoin_brew" -eq 1 ]]; then
+      _signaler_prerequis "$mode" "Homebrew trouvé mais préfixe illisible : $chemin."
+    fi
+  elif [[ "$besoin_brew" -eq 1 ]]; then
+    _signaler_prerequis "$mode" "Homebrew introuvable dans le PATH et les emplacements habituels."
+  fi
+
+  # Éviter de lancer le relais Apple sans outils, même en lecture seule.
+  if git_bin="$(command -v git)" && [[ "$git_bin" != /usr/bin/git || "$outils" -eq 1 ]] &&
+     version="$(git --version 2>/dev/null)" && [[ "$version" == "git version "[0-9]* ]]; then
+    GIT_DISPONIBLE=1
+    _diag_ok "Git opérationnel : $git_bin ($version)"
+  elif [[ "$besoin_git" -eq 1 ]]; then
+    _signaler_prerequis "$mode" "Git indisponible ou version invalide (${git_bin:-absent du PATH})."
+  fi
+  OUTILS_APPLE_DISPONIBLES="$outils"
+}
+
+afficher_bilan_prerequis() {
+  local besoin_brew="$1" besoin_git="$2" outils="$OUTILS_APPLE_DISPONIBLES"
+  if [[ "$PREREQUIS_MANQUANTS" -eq 0 ]]; then
+    _diag_ok "Prérequis logiciels de la sélection satisfaits."
+    return 0
+  fi
+  _diag_info "Avant application, corrige les prérequis sur le Mac cible :"
+  if [[ "$outils" -eq 0 ]]; then
+    _diag_info "• Vérifie xcode-select -p. Si les outils manquent, lance manuellement xcode-select --install."
+  fi
+  if [[ "$besoin_git" -eq 1 && "$GIT_DISPONIBLE" -eq 0 ]]; then
+    _diag_info "• Vérifie que git --version affiche une version après installation des outils Apple."
+  fi
+  if [[ "$besoin_brew" -eq 1 && "$BREW_DISPONIBLE" -eq 0 ]]; then
+    _diag_info "• Vérifie le PATH et brew --prefix. Si Homebrew est absent, suis https://brew.sh/."
+  fi
+  if [[ "$outils" -eq 0 || ( "$besoin_brew" -eq 1 && "$BREW_DISPONIBLE" -eq 0 ) ]]; then
+    _diag_info "Sur un Mac vierge, utilise le choix 15 de bash mac-setup.sh pour simuler la préparation."
+  fi
+  _diag_info "Relance le diagnostic après correction."
+}
+
 # Diagnostic complet (lecture seule).
 # Arguments optionnels :
 #   $1 : besoin_brew (1 ou 0, défaut 1)
 #   $2 : besoin_git  (1 ou 0, défaut 1)
 #   $3 : besoin_configs (1 ou 0, défaut 1)
+#   $4 : strict (défaut) ou plan (simulation uniquement)
 executer_diagnostic_complet() {
   local besoin_brew="${1:-1}"
   local besoin_git="${2:-1}"
@@ -188,35 +292,8 @@ executer_diagnostic_complet() {
     fi
   done
 
-  # 4. Homebrew
-  if command -v brew >/dev/null 2>&1; then
-    local brew_path brew_prefix
-    brew_path="$(command -v brew)"
-    brew_prefix="$(brew --prefix 2>/dev/null || echo 'inconnu')"
-    _diag_ok "Homebrew détecté : $brew_path (préfixe : $brew_prefix)"
-    local arch_raw
-    arch_raw="$(uname -m 2>/dev/null || echo '')"
-    if [[ "$arch_raw" == "arm64" && "$brew_prefix" == "/usr/local" ]]; then
-      _diag_warn "Homebrew utilise /usr/local sur Apple Silicon (mode Rosetta). /opt/homebrew est recommandé."
-    fi
-  else
-    if [[ "$besoin_brew" -eq 1 ]]; then
-      _diag_err "Homebrew est absent du PATH (requis par les composants sélectionnés)."
-    else
-      _diag_info "Homebrew absent (non requis car ignoré dans cette sélection)."
-    fi
-  fi
-
-  # 5. Git
-  if command -v git >/dev/null 2>&1; then
-    _diag_ok "Git détecté : $(command -v git) ($(git --version 2>/dev/null || echo ''))"
-  else
-    if [[ "$besoin_git" -eq 1 ]]; then
-      _diag_err "Git est absent du PATH (requis pour Oh My Zsh et les plugins Zsh)."
-    else
-      _diag_info "Git absent (non requis dans cette sélection)."
-    fi
-  fi
+  # 4 et 5. Résoudre Homebrew avant de vérifier les commandes du profil.
+  verifier_prerequis_logiciels "$besoin_brew" "$besoin_git" "${4:-strict}"
 
   # 6. Commandes CLI du projet (informatif)
   local cmd
@@ -301,7 +378,7 @@ executer_diagnostic_complet() {
     for c_entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
       IFS='|' read -r c_src c_rel c_comp <<< "$c_entree"
       c_dest="$HOME/$c_rel"
-      verifier_acces_ecriture_potentiel "$c_dest" "Destination $c_dest" || true
+      verifier_acces_ecriture_potentiel "${c_dest%/*}" "Dossier parent de $c_dest" || true
       if [[ -L "$c_dest" ]]; then
         if [[ ! -e "$c_dest" ]]; then
           _diag_warn "Lien cassé          : $c_dest"
@@ -339,6 +416,7 @@ executer_diagnostic_complet() {
   verifier_installations_partielles
 
   # 14. Bilan du diagnostic
+  afficher_bilan_prerequis "$besoin_brew" "$besoin_git"
   echo ""
   if [[ "$DIAG_CRITIQUE" -gt 0 ]]; then
     log_error "Diagnostic terminé : $DIAG_CRITIQUE erreur(s) critique(s), $DIAG_AVERTISSEMENTS avertissement(s)."

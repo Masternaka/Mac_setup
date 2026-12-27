@@ -573,22 +573,33 @@ main() {
     log_info "Mode SIMULATION actif (--dry-run par défaut). Profil : $PROFILE."
   else
     log_info "Mode APPLICATION actif (--apply). Profil : $PROFILE."
-    acquerir_verrou "setup-shell ($PROFILE)"
-    init_log_file "setup-shell"
   fi
 
   verifier_contexte
 
   if [[ "$MODE_BACKUP_ONLY" -eq 1 ]]; then
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+      acquerir_verrou "setup-shell ($PROFILE)"
+      init_log_file "setup-shell"
+    fi
     executer_sauvegarde_seule
     exit "$EXIT_OK"
   fi
 
   # Diagnostic bloquant avant toute modification réelle
-  if ! executer_diagnostic_complet "$besoin_brew" "$besoin_git" "$DO_CONFIGS"; then
+  local mode_controle=strict
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    mode_controle=plan
+  fi
+  if ! executer_diagnostic_complet "$besoin_brew" "$besoin_git" "$DO_CONFIGS" "$mode_controle"; then
     log_error "Des erreurs critiques empêchent la poursuite de l'opération."
     afficher_rapport_final "Échec : prérequis critiques non satisfaits"
     exit "$EXIT_PREREQ"
+  fi
+
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    acquerir_verrou "setup-shell ($PROFILE)"
+    init_log_file "setup-shell"
   fi
 
   # Si --apply et des opérations Homebrew/Git sont prévues, initialiser la sauvegarde
@@ -626,6 +637,11 @@ main() {
     if [[ "$err_etapes" -gt 0 || "$RPT_ERRORS" -gt 0 ]]; then
       afficher_rapport_final "Simulation terminée avec erreurs"
       exit "$EXIT_PARTIAL"
+    fi
+    if [[ "$PREREQUIS_MANQUANTS" -gt 0 ]]; then
+      afficher_rapport_final "Simulation indicative terminée — application bloquée par les prérequis"
+      log_warn "Corrige les prérequis puis relance la simulation avant toute application."
+      exit "$EXIT_PREREQ"
     fi
     afficher_rapport_final "Simulation réussie (aucune modification)"
     log_info "Pour appliquer réellement : bash scripts/setup-shell.sh --profile $PROFILE --apply"
