@@ -12,32 +12,54 @@ palette = "catppuccin_mocha"
 add_newline = true
 
 format = """
+[╭─](lavender)\
+[](mauve)\
+$os\
+[](fg:mauve bg:blue)\
 $directory\
+[](blue)\
 $git_branch\
 $git_status\
 $nodejs\
 $python\
 $rust\
 $golang\
-$cmd_duration\
 $line_break\
+[╰─](lavender)\
 $character"""
 
+right_format = """
+$cmd_duration\
+$time"""
+
+[os]
+disabled = false
+style = "bg:mauve fg:crust bold"
+format = "[ $symbol ]($style)"
+
+[os.symbols]
+Macos = ""
+Linux = ""
+Windows = "󰍲"
+Unknown = ""
+
 [directory]
-style = "bold sapphire"
+style = "bg:blue fg:crust bold"
+format = "[ 󰉋 $path ]($style)[$read_only]($read_only_style)"
 truncation_length = 3
 truncate_to_repo = true
-read_only = " 󰌾"
-read_only_style = "red"
+truncation_symbol = "…/"
+read_only = "󰌾 "
+read_only_style = "bg:blue fg:crust bold"
 
 [git_branch]
 symbol = " "
-style = "bold mauve"
-format = "sur [$symbol$branch]($style) "
+style = "bg:surface0 fg:mauve bold"
+format = " [](surface0)[$symbol$branch]($style)[](surface0)"
 
 [git_status]
-style = "bold red"
-format = '([\[$all_status$ahead_behind\]]($style) )'
+style = "bg:surface0 fg:red bold"
+format = '( [](surface0)[$all_status$ahead_behind]($style)[](surface0))'
 conflicted = "="
 ahead = "⇡${count}"
 behind = "⇣${count}"
@@ -50,32 +72,38 @@ renamed = "»"
 deleted = "✘"
 
 [nodejs]
-symbol = " "
-style = "green"
-format = "[$symbol($version )]($style)"
+symbol = ""
+style = "bg:surface0 fg:green bold"
+format = " [](surface0)[$symbol](bg:surface0 fg:green)([ $version]($style))[](surface0)"
 
 [python]
-symbol = " "
-style = "yellow"
-format = "[$symbol($version )]($style)"
+symbol = ""
+style = "bg:surface0 fg:yellow bold"
+format = " [](surface0)[$symbol](bg:surface0 fg:yellow)([ $version]($style))[](surface0)"
 
 [rust]
-symbol = " "
-style = "peach"
-format = "[$symbol($version )]($style)"
+symbol = ""
+style = "bg:surface0 fg:peach bold"
+format = " [](surface0)[$symbol](bg:surface0 fg:peach)([ $version]($style))[](surface0)"
 
 [golang]
-symbol = " "
-style = "sky"
-format = "[$symbol($version )]($style)"
+symbol = ""
+style = "bg:surface0 fg:sky bold"
+format = " [](surface0)[$symbol](bg:surface0 fg:sky)([ $version]($style))[](surface0)"
 
 [cmd_duration]
 min_time = 2_000
-style = "peach"
-format = "en [$duration]($style) "
+style = "bg:surface0 fg:text bold"
+format = "[](surface0)[󱎫 ](bg:surface0 fg:peach)[$duration]($style)[](surface0) "
+
+[time]
+disabled = false
+time_format = "%H:%M"
+style = "bg:surface0 fg:lavender bold"
+format = "[](surface0)[󰥔 ](bg:surface0 fg:pink)[$time]($style)[](surface0)"
 
 [character]
-success_symbol = "[❯](bold green)"
+success_symbol = "[❯](bold pink)"
 error_symbol = "[❯](bold red)"
 vimcmd_symbol = "[❮](bold lavender)"
 

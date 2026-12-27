@@ -23,7 +23,7 @@ done
 zsh -n config/zshrc
 ```
 
-### B. Suite automatisée isolée (36 tests, bouchons simulés)
+### B. Suite automatisée isolée (37 tests, bouchons simulés)
 ```bash
 MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 ```
@@ -95,6 +95,7 @@ MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 | 34 | Sélection casks Homebrew sans formules CLI (4 combinaisons) | À exécuter en jetable | Oui (`t34`) |
 | 35 | Détection/correction des permissions au rollback et échec `chmod` | À exécuter en jetable | Oui (`t35`) |
 | 36 | Workflow CI ShellCheck bloquant incluant les `.inc` | À exécuter en jetable | Oui (`t36`) |
+| 37 | Clé racine `$schema` dans les sources et les copies installées de Yazi | À exécuter en jetable | Oui (`t37`) |
 
 ## Préparation d’une VM vierge depuis le choix 15
 

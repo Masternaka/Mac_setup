@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script      : tests/run-tests.sh
-# Objectif    : Suite de tests automatisés (36 cas) destinée EXCLUSIVEMENT à un
+# Objectif    : Suite de tests automatisés (37 cas) destinée EXCLUSIVEMENT à un
 #               environnement macOS jetable et isolé (ex. GitHub Actions ou VM).
 #
 # Sécurité    :
@@ -992,6 +992,103 @@ t36_ci_shellcheck_strict() {
   fi
 }
 
+# ==============================================================================
+# 37. Contrôle ciblé de la clé racine "$schema" dans les TOML Yazi
+# ==============================================================================
+t37_yazi_schema_check() {
+  nouvel_env "t37"
+
+  # A. Les 3 sources du projet utilisent #:schema et ne contiennent pas "$schema"
+  local f schema_url
+  for f in yazi keymap theme; do
+    schema_url="https://yazi-rs.github.io/schemas/${f}.json"
+    if ! grep -Fxq "#:schema ${schema_url}" "$PROJECT_DIR/config/yazi/${f}.toml" \
+       || grep -Eq '^[[:space:]]*["'\'']?\$schema["'\'']?[[:space:]]*=' "$PROJECT_DIR/config/yazi/${f}.toml"; then
+      fail "37. Source Yazi invalide : config/yazi/${f}.toml"
+      return
+    fi
+  done
+
+  # B. Une source fautive dans chacun des 3 fichiers bloque le diagnostic quand
+  #    besoin_configs=1, et n'empêche pas un profil sans configs (besoin_configs=0)
+  local fake_cfg="$TEST_ROOT/t37/fake-config"
+  cp -R "$PROJECT_DIR/config" "$fake_cfg"
+  local rc_src out_src rc_nocfg
+  for f in yazi keymap theme; do
+    cp "$PROJECT_DIR/config/yazi/${f}.toml" "$fake_cfg/yazi/${f}.toml"
+    # shellcheck disable=SC2016
+    printf '"$schema" = "https://yazi-rs.github.io/schemas/%s.json"\n[mgr]\n' "$f" > "$fake_cfg/yazi/${f}.toml"
+
+    rc_src=0
+    # shellcheck disable=SC2016
+    out_src="$(run_in_env bash -c '
+      set -euo pipefail
+      CONFIG_DIR="$2"
+      OH_MY_ZSH_DIR="$HOME/.oh-my-zsh"
+      ZSH_CUSTOM_DIR="$OH_MY_ZSH_DIR/custom"
+      BACKUP_ROOT="$HOME/.mac-setup-backups"
+      YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
+      source "$1/scripts/lib/commun.inc"
+      source "$1/scripts/lib/inventaire.inc"
+      source "$1/scripts/lib/diagnostic.inc"
+      executer_diagnostic_complet 0 0 1 strict
+    ' _ "$PROJECT_DIR" "$fake_cfg" 2>&1)" || rc_src=$?
+
+    rc_nocfg=0
+    # shellcheck disable=SC2016
+    run_in_env bash -c '
+      set -euo pipefail
+      CONFIG_DIR="$2"
+      OH_MY_ZSH_DIR="$HOME/.oh-my-zsh"
+      ZSH_CUSTOM_DIR="$OH_MY_ZSH_DIR/custom"
+      BACKUP_ROOT="$HOME/.mac-setup-backups"
+      YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
+      source "$1/scripts/lib/commun.inc"
+      source "$1/scripts/lib/inventaire.inc"
+      source "$1/scripts/lib/diagnostic.inc"
+      executer_diagnostic_complet 0 0 0 strict
+    ' _ "$PROJECT_DIR" "$fake_cfg" >/dev/null 2>&1 || rc_nocfg=$?
+
+    cp "$PROJECT_DIR/config/yazi/${f}.toml" "$fake_cfg/yazi/${f}.toml"
+
+    if [[ "$rc_src" -eq 0 || "$rc_nocfg" -ne 0 ]] \
+       || ! grep -Fq "yazi/${f}.toml (ligne 1)" <<< "$out_src"; then
+      fail "37. Détection source fautive Yazi (${f}.toml : rc_src=$rc_src, rc_nocfg=$rc_nocfg)"
+      return
+    fi
+  done
+
+  # C. Des copies installées fautives sont signalées en avertissement sans bloquer
+  #    et sont remplacées par les sources corrigées lors de --apply
+  mkdir -p "$FAKE_HOME/.config/yazi"
+  for f in yazi keymap theme; do
+    # shellcheck disable=SC2016
+    printf '# ancienne copie\n"$schema" = "https://yazi-rs.github.io/schemas/%s.json"\n[mgr]\n' "$f" > "$FAKE_HOME/.config/yazi/${f}.toml"
+  done
+
+  local status_rc=0 status_out
+  status_out="$(run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --status --profile minimal 2>&1)" || status_rc=$?
+  if [[ "$status_rc" -ne 0 ]] \
+     || ! grep -Fq "copie installée $FAKE_HOME/.config/yazi/yazi.toml (ligne 2)" <<< "$status_out" \
+     || ! grep -Fq "copie installée $FAKE_HOME/.config/yazi/keymap.toml (ligne 2)" <<< "$status_out" \
+     || ! grep -Fq "copie installée $FAKE_HOME/.config/yazi/theme.toml (ligne 2)" <<< "$status_out"; then
+    fail "37. Copies installées fautives non signalées sans blocage (rc=$status_rc)"
+    return
+  fi
+
+  local apply_rc=0
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile minimal --zshrc-policy remplacer >/dev/null 2>&1 || apply_rc=$?
+  if [[ "$apply_rc" -ne 0 ]] \
+     || ! cmp -s "$PROJECT_DIR/config/yazi/yazi.toml" "$FAKE_HOME/.config/yazi/yazi.toml" \
+     || ! cmp -s "$PROJECT_DIR/config/yazi/keymap.toml" "$FAKE_HOME/.config/yazi/keymap.toml" \
+     || ! cmp -s "$PROJECT_DIR/config/yazi/theme.toml" "$FAKE_HOME/.config/yazi/theme.toml"; then
+    fail "37. Remplacement des copies Yazi fautives échoué (rc=$apply_rc)"
+    return
+  fi
+
+  pass "37. Contrôle ciblé Yazi (#:schema, blocage sources fautives, avertissement copies installées)"
+}
+
 main() {
   echo "=== Suite de tests isolés Mac_setup (environnement jetable) ==="
   t01_syntax_bash
@@ -1030,6 +1127,7 @@ main() {
   t34_brew_casks_only_selection
   t35_rollback_permissions
   t36_ci_shellcheck_strict
+  t37_yazi_schema_check
 
   echo ""
   echo "=== Bilan : $PASS_COUNT réussis, $FAIL_COUNT échoués ==="

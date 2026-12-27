@@ -7,7 +7,7 @@
 # Utilise prepend_keymap pour ajouter ces raccourcis sans écraser ceux par défaut.
 # ==============================================================================
 
-"$schema" = "https://yazi-rs.github.io/schemas/keymap.json"
+#:schema https://yazi-rs.github.io/schemas/keymap.json
 
 [[mgr.prepend_keymap]]
 on   = "<C-p>"

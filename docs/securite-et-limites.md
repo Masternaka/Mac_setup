@@ -27,6 +27,11 @@ Ce document détaille les protections intégrées au projet, les comportements d
 - Le choix par défaut en mode interactif est toujours **1. Conserver la configuration actuelle**.
 - `~/.zshrc.local` est toujours préservé intact.
 
+### Contrôle statique ciblé des configurations Yazi (`scripts/lib/diagnostic.inc`)
+- Lorsque les configurations sont sélectionnées, le diagnostic vérifie sans dépendre de `yazi` ni de Python que les trois sources (`config/yazi/{yazi,keymap,theme}.toml`) ne déclarent pas de clé TOML racine `"$schema"` (rejetée par Yazi au profit de la directive commentaire `#:schema <URL>`).
+- Une source fautive bloque le diagnostic et le déploiement avec le chemin et le numéro de ligne ; une copie déjà installée dans `~/.config/yazi/` contenant ce défaut est signalée en avertissement sans bloquer son remplacement par la source corrigée.
+- Ce contrôle reste volontairement ciblé sur ce défaut précis et ne prétend pas valider toute la compatibilité de configuration Yazi.
+
 ### Journaux persistants facultatifs
 - Désactivés par défaut. Activables uniquement avec `--log` en mode `--apply`.
 - Écrits dans `~/.mac-setup-backups/logs/` avec permissions `0700` (dossier) et `0600` (fichier).

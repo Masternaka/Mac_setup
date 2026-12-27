@@ -245,6 +245,32 @@ afficher_bilan_prerequis() {
   _diag_info "Relance le diagnostic après correction."
 }
 
+# Détecte la clé TOML racine "$schema" (refusée par Yazi ; utiliser #:schema <URL>).
+# Contrôle statique ciblé en lecture seule, sans prétendre valider toute la syntaxe Yazi.
+# Affiche le numéro de ligne et retourne 0 si détectée, retourne 1 sinon.
+detecter_cle_racine_schema_yazi() {
+  local fichier="$1"
+  local ligne="" num_ligne=0
+  local motif_section='^[[:space:]]*\['
+  local motif_schema='^[[:space:]]*["'\'']?\$schema["'\'']?[[:space:]]*='
+
+  [[ -f "$fichier" && -r "$fichier" ]] || return 1
+
+  while IFS= read -r ligne || [[ -n "$ligne" ]]; do
+    num_ligne=$((num_ligne + 1))
+    ligne="${ligne%$'\r'}"
+    if [[ "$ligne" =~ $motif_section ]]; then
+      break
+    fi
+    if [[ "$ligne" =~ $motif_schema ]]; then
+      printf '%s' "$num_ligne"
+      return 0
+    fi
+  done < "$fichier"
+
+  return 1
+}
+
 # Diagnostic complet (lecture seule).
 # Arguments optionnels :
 #   $1 : besoin_brew (1 ou 0, défaut 1)
@@ -314,14 +340,21 @@ executer_diagnostic_complet() {
 
   # 7. Fichiers sources du projet
   if [[ "$besoin_configs" -eq 1 ]]; then
-    local entree src
+    local entree src comp ligne_schema sources_valides=1
     for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-      IFS='|' read -r src _ _ <<< "$entree"
-      if [[ ! -f "$CONFIG_DIR/$src" || -L "$CONFIG_DIR/$src" ]]; then
-        _diag_err "Fichier source manquant ou lien invalide dans le projet : $CONFIG_DIR/$src"
+      IFS='|' read -r src _ comp <<< "$entree"
+      if [[ ! -f "$CONFIG_DIR/$src" || -L "$CONFIG_DIR/$src" || ! -r "$CONFIG_DIR/$src" ]]; then
+        sources_valides=0
+        _diag_err "Fichier source manquant, illisible ou lien invalide dans le projet : $CONFIG_DIR/$src"
+      elif [[ "$comp" == "yazi" ]] && ligne_schema="$(detecter_cle_racine_schema_yazi "$CONFIG_DIR/$src")"; then
+        _diag_err "Clé racine \"\$schema\" détectée dans la source Yazi $CONFIG_DIR/$src (ligne $ligne_schema) : rejetée par Yazi ; remplacer par la directive commentaire '#:schema <URL>'."
+        sources_valides=0
       fi
     done
-    _diag_ok "Fichiers sources du projet vérifiés dans $CONFIG_DIR"
+    if [[ "$sources_valides" -eq 1 ]]; then
+      _diag_ok "Fichiers sources du projet vérifiés dans $CONFIG_DIR"
+      _diag_ok "Contrôle ciblé Yazi (absence de clé racine \"\$schema\" dans les 3 sources TOML) : OK"
+    fi
   fi
 
   if [[ "$besoin_brew" -eq 1 ]]; then
@@ -381,9 +414,9 @@ executer_diagnostic_complet() {
 
   # 11. Conflits et état des fichiers de configuration
   if [[ "$besoin_configs" -eq 1 ]]; then
-    local c_entree c_src c_rel c_dest
+    local c_entree c_src c_rel c_comp c_dest c_ligne_schema
     for c_entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-      IFS='|' read -r c_src c_rel _ <<< "$c_entree"
+      IFS='|' read -r c_src c_rel c_comp <<< "$c_entree"
       c_dest="$HOME/$c_rel"
       verifier_acces_ecriture_potentiel "$c_dest" "Destination $c_dest" "fichier" || true
       if [[ -L "$c_dest" ]]; then
@@ -406,6 +439,9 @@ executer_diagnostic_complet() {
         else
           _diag_info "Config différente   : $c_dest (sauvegarde prévue avant remplacement)"
         fi
+      fi
+      if [[ "$c_comp" == "yazi" && -f "$c_dest" && ! -L "$c_dest" ]] && c_ligne_schema="$(detecter_cle_racine_schema_yazi "$c_dest")"; then
+        _diag_warn "Clé racine \"\$schema\" détectée dans la copie installée $c_dest (ligne $c_ligne_schema) : rejetée par Yazi ; le déploiement la remplacera par la source corrigée."
       fi
     done
   fi

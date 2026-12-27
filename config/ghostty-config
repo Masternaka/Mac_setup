@@ -14,14 +14,19 @@ font-family = "JetBrainsMono Nerd Font"
 font-size = 14
 font-thicken = true
 
-# Transparence & flou
-background-opacity = 0.85
+# Transparence & flou (opacité élevée pour préserver fidèlement Mocha/Latte)
+background-opacity = 0.96
 background-opacity-cells = false
-background-blur = macos-glass-regular
+background-blur = 20
 
-# Marges internes
-window-padding-x = 12
+# Respect exact des couleurs de la palette Catppuccin en gras
+bold-is-bright = false
+
+# Marges internes équilibrées sur le fond du thème
+window-padding-x = 14
 window-padding-y = 12
+window-padding-balance = true
+window-padding-color = background
 
 # ── Fenêtre ────────────────────────────────────────────────
 macos-titlebar-style = transparent

@@ -5,7 +5,7 @@
 # Ou via le script     : bash scripts/setup-shell.sh --apply
 # ==============================================================================
 
-"$schema" = "https://yazi-rs.github.io/schemas/yazi.json"
+#:schema https://yazi-rs.github.io/schemas/yazi.json
 
 [mgr]
 ratio          = [1, 4, 3]

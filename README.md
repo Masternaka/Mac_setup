@@ -45,7 +45,7 @@ Assistant et scripts de configuration pour personnaliser de manière **sûre, mo
 ├── rollback/
 │   └── rollback-shell.sh             # Liste, vérification et restauration (sélective ou complète)
 ├── tests/
-│   ├── run-tests.sh                  # Suite de 36 tests isolés (environnement jetable uniquement)
+│   ├── run-tests.sh                  # Suite de 37 tests isolés (environnement jetable uniquement)
 │   └── README.md                     # Mode d'emploi des tests
 ├── docs/
 │   ├── etat-du-projet.md             # État d'avancement, décisions techniques, validations
@@ -200,11 +200,17 @@ brew bundle --file=config/Brewfile --no-upgrade
 | [`config/zshrc`](config/zshrc) | `~/.zshrc` | Homebrew (Apple Silicon/Intel), Oh My Zsh, plugins, détection clair/sombre, alias, `delta`, `fzf`+`fd`, `yazi`, `zoxide`, Starship, hook `~/.zshrc.local` |
 | [`config/starship.toml`](config/starship.toml) | `~/.config/starship.toml` | Prompt Starship Catppuccin Mocha (mode sombre) |
 | [`config/starship-latte.toml`](config/starship-latte.toml) | `~/.config/starship-latte.toml` | Prompt Starship Catppuccin Latte (mode clair) |
-| [`config/ghostty-config`](config/ghostty-config) | `~/.config/ghostty/config` | Configuration Ghostty (`dark:Catppuccin Mocha,light:Catppuccin Latte`, flou macOS, splits, raccourcis) |
+| [`config/ghostty-config`](config/ghostty-config) | `~/.config/ghostty/config` | Configuration Ghostty (`dark:Catppuccin Mocha,light:Catppuccin Latte`, divisions et raccourcis) |
 | [`config/yazi/yazi.toml`](config/yazi/yazi.toml) | `~/.config/yazi/yazi.toml` | Comportement et aperçus Yazi |
 | [`config/yazi/keymap.toml`](config/yazi/keymap.toml) | `~/.config/yazi/keymap.toml` | Raccourcis macOS (`Ctrl+P` Quick Look, `Ctrl+F` Finder, `Ctrl+G` lazygit) |
 | [`config/yazi/theme.toml`](config/yazi/theme.toml) | `~/.config/yazi/theme.toml` | Sélection automatique Mocha / Latte |
 | [`config/bat/config`](config/bat/config) | `~/.config/bat/config` | Thème `ansi`, numéros de ligne, marqueurs Git |
+
+### Vérifier le thème dans Ghostty
+
+Ghostty définit le fond et les couleurs du terminal. Starship dessine l’invite de commande. Zsh sélectionne la palette Mocha ou Latte au démarrage de chaque session.
+
+Sur une VM déjà configurée, lance `bash scripts/setup-shell.sh --profile minimal --dry-run` pour vérifier les fichiers qui changeraient. Ce profil couvre toutes les configurations du projet. Après relecture, remplace `--dry-run` par `--apply` sur la VM. Quitte et rouvre Ghostty, puis compare l’invite dans `~/Downloads` et dans un dépôt Git. Après un changement d’apparence macOS, ouvre une nouvelle session Zsh pour actualiser la palette de Starship.
 
 ### Préserver tes réglages personnels (`~/.zshrc.local`)
 
@@ -249,6 +255,6 @@ bash rollback/rollback-shell.sh --apply
 
 - [`docs/securite-et-limites.md`](docs/securite-et-limites.md) — Mécanismes de sécurité, verrouillage, provenance Git, effets indirects Homebrew et limites du retour arrière.
 - [`docs/recuperation-urgence.md`](docs/recuperation-urgence.md) — Procédure de récupération d'urgence si Zsh ne démarre plus et guide de dépannage.
-- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable et tableau des 36 tests.
+- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable et tableau des 37 tests.
 - [`docs/recommandations-revue.md`](docs/recommandations-revue.md) — Suivi des 6 correctifs issus de la revue statique.
 - [`docs/etat-du-projet.md`](docs/etat-du-projet.md) — État actuel du projet, correctifs appliqués, validations réalisées et restantes.
