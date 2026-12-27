@@ -401,6 +401,7 @@ t08_idempotent() {
 t09_interrupt() {
   nouvel_env "t09"
   local rc=0
+  # shellcheck disable=SC2016
   run_in_env bash -c '
     set -euo pipefail
     BACKUP_ROOT="$HOME/.mac-setup-backups"
@@ -759,6 +760,7 @@ t31_lock_init_and_recovery_race() {
   # B. Deux processus tentent simultanément de reprendre un verrou abandonné
   printf 'pid=999999\noperation=test-mort\n' > "$lock_dir/owner"
   local rc1=0 rc2=0 pid1 pid2
+  # shellcheck disable=SC2016
   run_in_env bash -c '
     set -euo pipefail
     BACKUP_ROOT="$HOME/.mac-setup-backups"
@@ -769,6 +771,7 @@ t31_lock_init_and_recovery_race() {
     sleep 0.3
   ' _ "$PROJECT_DIR" >/dev/null 2>&1 &
   pid1=$!
+  # shellcheck disable=SC2016
   run_in_env bash -c '
     set -euo pipefail
     BACKUP_ROOT="$HOME/.mac-setup-backups"
@@ -881,6 +884,7 @@ t34_brew_casks_only_selection() {
   fi
 
   # Combinaisons CLI seuls, les deux, et aucun via traiter_brewfile
+  # shellcheck disable=SC2016
   out_cli_only="$(run_in_env bash -c '
     set -euo pipefail
     DRY_RUN=1
@@ -889,6 +893,7 @@ t34_brew_casks_only_selection() {
     source "$1/scripts/lib/homebrew.inc"
     traiter_brewfile "$1/config/Brewfile" "manquants" 1 0
   ' _ "$PROJECT_DIR")"
+  # shellcheck disable=SC2016
   out_both="$(run_in_env bash -c '
     set -euo pipefail
     DRY_RUN=1
@@ -897,6 +902,7 @@ t34_brew_casks_only_selection() {
     source "$1/scripts/lib/homebrew.inc"
     traiter_brewfile "$1/config/Brewfile" "manquants" 1 1
   ' _ "$PROJECT_DIR")"
+  # shellcheck disable=SC2016
   out_none="$(run_in_env bash -c '
     set -euo pipefail
     DRY_RUN=1

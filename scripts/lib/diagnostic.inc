@@ -74,10 +74,16 @@ verifier_espace_disque() {
 }
 
 # Vérifie si un dossier parent ou cible est accessible en écriture sans rien créer.
+# Usage : verifier_acces_ecriture_potentiel <chemin> <etiquette> [dossier|fichier]
 verifier_acces_ecriture_potentiel() {
   local chemin="$1"
   local etiquette="$2"
+  local type_cible="${3:-dossier}"
   local courant="$chemin"
+
+  if [[ "$type_cible" == "fichier" ]]; then
+    courant="$(dirname -- "$chemin")"
+  fi
 
   while [[ "$courant" != "/" && "$courant" != "." && ! -e "$courant" ]]; do
     courant="$(dirname -- "$courant")"
@@ -302,7 +308,7 @@ executer_diagnostic_complet() {
     for c_entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
       IFS='|' read -r c_src c_rel _ <<< "$c_entree"
       c_dest="$HOME/$c_rel"
-      verifier_acces_ecriture_potentiel "$c_dest" "Destination $c_dest" || true
+      verifier_acces_ecriture_potentiel "$c_dest" "Destination $c_dest" "fichier" || true
       if [[ -L "$c_dest" ]]; then
         if [[ ! -e "$c_dest" ]]; then
           _diag_warn "Lien cassé          : $c_dest"
