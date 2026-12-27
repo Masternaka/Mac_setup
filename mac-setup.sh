@@ -139,12 +139,15 @@ construire_drapeaux_mode() {
 
 # Confirmation supplémentaire avant une opération sensible en mode réel.
 confirmer_operation_sensible() {
-  local description="$1"
+  local description
   if [[ "$DRY_RUN" -eq 1 ]]; then
     return 0
   fi
   echo ""
-  log_warn "Mode APPLICATION actif : $description"
+  for description in "$@"; do
+    log_info "$description"
+  done
+  echo ""
   local rep=""
   if ! rep="$(lire_reponse '  Confirmer cette opération ? [o/N] : ')"; then
     log_warn "Fin d'entrée détectée : opération annulée."
@@ -313,7 +316,6 @@ afficher_entete_menu() {
   echo ""
   printf '   1. Analyser mon Mac\n'
   printf '   2. Vérifier les conflits\n'
-  printf '  15. Préparer un Mac vierge (outils Apple et Homebrew)\n'
   echo ""
   printf '  %s── INSTALLATION ─────────────────────────────%s\n' "$C_DIM" "$C_RESET"
   echo ""
@@ -335,6 +337,10 @@ afficher_entete_menu() {
   printf '  12. Consulter les sauvegardes\n'
   printf '  13. Vérifier une sauvegarde\n'
   printf '  14. Restaurer une sauvegarde\n'
+  echo ""
+  printf '  %s── PRÉPARATION ──────────────────────────────%s\n' "$C_DIM" "$C_RESET"
+  echo ""
+  printf '  15. Préparer un Mac vierge (outils Apple et Homebrew)\n'
   echo ""
   printf '  %s─────────────────────────────────────────────%s\n' "$C_DIM" "$C_RESET"
   echo ""
@@ -418,7 +424,20 @@ lancer_setup_profil() {
   local profil="$1"
   local brew_mode="${2:-manquants}"
   construire_drapeaux_mode
-  if confirmer_operation_sensible "Installation du profil '$profil' (Homebrew : $brew_mode)"; then
+  local titre="Installation du profil « $profil »"
+  if [[ "$profil" == "complet" ]]; then
+    titre="Installation complète"
+  fi
+  local messages=("$titre")
+  if [[ "$profil" == "minimal" ]]; then
+    messages+=("Configurations uniquement, sans installation Homebrew.")
+  else
+    messages+=("Homebrew : $(description_mode_homebrew "$brew_mode")")
+    if [[ "$brew_mode" == "manquants" ]]; then
+      messages+=("Les logiciels déjà installés seront conservés.")
+    fi
+  fi
+  if confirmer_operation_sensible "${messages[@]}"; then
     bash "$SETUP_SCRIPT" "${CHILD_FLAGS[@]}" --profile "$profil" --brew-mode "$brew_mode" || true
   fi
 }

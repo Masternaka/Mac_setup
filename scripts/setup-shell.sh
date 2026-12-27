@@ -438,7 +438,7 @@ etape_homebrew() {
     return 0
   fi
 
-  log_info "=== 1. Gestion Homebrew (mode : $BREW_MODE) ==="
+  log_info "=== 1. Homebrew : $(description_mode_homebrew "$BREW_MODE") ==="
   afficher_note_effets_homebrew
   local erreurs=0
 

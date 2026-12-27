@@ -143,6 +143,16 @@ run() {
   "$@"
 }
 
+description_mode_homebrew() {
+  case "$1" in
+    manquants) printf '%s' "Installer uniquement les logiciels manquants" ;;
+    maj) printf '%s' "Mettre à jour les logiciels du profil déjà installés" ;;
+    selection) printf '%s' "Choisir les logiciels manquants à installer un par un" ;;
+    ignorer) printf '%s' "Ignorer Homebrew" ;;
+    *) printf '%s' "Mode inconnu" ;;
+  esac
+}
+
 # --- Formatage de durée HH:MM:SS ---
 formater_duree() {
   local total="$1"
