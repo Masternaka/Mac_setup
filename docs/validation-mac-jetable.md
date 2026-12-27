@@ -23,7 +23,7 @@ done
 zsh -n config/zshrc
 ```
 
-### B. Suite automatisée isolée (30 tests, bouchons simulés)
+### B. Suite automatisée isolée (36 tests, bouchons simulés)
 ```bash
 MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 ```
@@ -89,6 +89,12 @@ MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 | 28 | Vérification des codes de sortie | À exécuter en jetable | Oui (`t28`) |
 | 29 | Vérification des rapports finaux | À exécuter en jetable | Oui (`t29`) |
 | 30 | Conservation des fichiers personnels | À exécuter en jetable | Oui (`t30`) |
+| 31 | Verrou en initialisation et reprise concurrente | À exécuter en jetable | Oui (`t31`) |
+| 32 | Décision `~/.zshrc` avant installations et garde-fou d'empreinte | À exécuter en jetable | Oui (`t32`) |
+| 33 | Sessions sans changement de config vs sauvegardes restaurables | À exécuter en jetable | Oui (`t33`) |
+| 34 | Sélection casks Homebrew sans formules CLI (4 combinaisons) | À exécuter en jetable | Oui (`t34`) |
+| 35 | Détection/correction des permissions au rollback et échec `chmod` | À exécuter en jetable | Oui (`t35`) |
+| 36 | Workflow CI ShellCheck bloquant incluant les `.inc` | À exécuter en jetable | Oui (`t36`) |
 
 ## Préparation d’une VM vierge depuis le choix 15
 

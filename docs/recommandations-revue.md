@@ -1,61 +1,61 @@
 # Recommandations après la revue des correctifs
 
-Cette revue statique relève six points à corriger. Les deux premiers sont prioritaires avant toute utilisation de `--apply`. Les scénarios ci-dessous restent à vérifier sur un [Mac jetable](validation-mac-jetable.md) avec des données fictives.
+Cette revue statique a relevé six points à corriger. **Les six correctifs ainsi que les six tests correspondants (`t31` à `t36` dans [`tests/run-tests.sh`](../tests/run-tests.sh)) ont été appliqués dans le dépôt.** Les scénarios ci-dessous restent à exécuter sur un [Mac jetable](validation-mac-jetable.md) ou via GitHub Actions.
 
 ## Priorité haute
 
-### 1. Protéger le verrou pendant sa création
+### 1. Protéger le verrou pendant sa création — *Appliqué*
 
-Dans [verrou.inc](../scripts/lib/verrou.inc#L101), le premier processus crée le répertoire du verrou, puis écrit son PID dans le fichier `owner`. Entre ces deux opérations, un second processus peut considérer le verrou comme abandonné et le supprimer.
+Dans [verrou.inc](../scripts/lib/verrou.inc), le premier processus créait le répertoire du verrou, puis écrivait son PID dans `owner`. Entre ces deux opérations, un second processus pouvait considérer le verrou comme abandonné et le supprimer.
 
-**Correction proposée.** Si le fichier `owner` est absent ou incomplet, attendre brièvement et le relire. Si le propriétaire reste inconnu, arrêter la seconde opération avec le code 4 et conserver le verrou. Protéger aussi la reprise d’un verrou abandonné pour que deux processus ne puissent pas le récupérer simultanément.
+**Correctif appliqué.** Écriture atomique de `owner` via fichier temporaire + `mv`. Si `owner` est absent ou incomplet, le second processus attend brièvement puis relit ; si le propriétaire reste inconnu, il s'arrête avec le code `4` en conservant le verrou. La reprise d'un verrou abandonné est sérialisée via un verrou de reprise atomique (`.mac-setup.lock.reprise`) avec revérification du PID.
 
-**Vérification.** Suspendre la première opération juste après la création du répertoire. Lancer la seconde, puis reprendre la première. Seule la première doit poursuivre les modifications. Répéter avec deux processus qui tentent de reprendre un verrou abandonné.
+**Vérification (`t31`).** Verrou créé sans `owner` (code `4` et verrou conservé), puis reprise concurrente par deux processus d'un verrou abandonné (un seul succès `0`, l'autre refusé avec le code `4`).
 
-### 2. Demander la décision sur le fichier Zsh avant les installations
+### 2. Demander la décision sur le fichier Zsh avant les installations — *Appliqué*
 
-Dans [setup-shell.sh](../scripts/setup-shell.sh#L600), Homebrew, Git et Yazi interviennent avant le déploiement des configurations. Le choix [« Annuler toute l’opération »](../scripts/lib/zsh-protection.inc#L250) arrive donc après des changements qui resteront sur le Mac.
+Dans [setup-shell.sh](../scripts/setup-shell.sh), Homebrew, Git et Yazi intervenaient avant le déploiement des configurations, si bien que le choix « Annuler toute l’opération » arrivait après des modifications déjà réalisées.
 
-**Correction proposée.** Pour les profils qui déploient les configurations, demander la décision concernant `~/.zshrc` après le diagnostic et avant les installations. Mémoriser la décision et l’empreinte du fichier. Si le fichier change entre la décision et la copie, interrompre le remplacement.
+**Correctif appliqué.** Pour les profils déployant les configurations (`DO_CONFIGS=1`), la fonction `preparer_decision_zshrc` demande la décision après le diagnostic et avant les étapes Homebrew/Git/Yazi, puis mémorise la décision et l'empreinte SHA-256 de `~/.zshrc`. Si le fichier change entre la décision et la copie, le remplacement est interrompu.
 
-**Vérification.** Avec un `~/.zshrc` personnalisé et le profil `terminal`, choisir « Annuler ». Vérifier le code de sortie 5, l’absence d’installation ou de clonage et la conservation des configurations.
+**Vérification (`t32`).** Avec un `~/.zshrc` personnalisé et le profil `terminal`, choisir « Annuler » renvoie le code `5` sans aucune installation, clonage ni modification ; une modification concurrente de `~/.zshrc` entre décision et déploiement interrompt le remplacement.
 
 ## Priorité moyenne
 
-### 3. Distinguer les sessions d’installation des sauvegardes restaurables
+### 3. Distinguer les sessions d’installation des sauvegardes restaurables — *Appliqué*
 
-[setup-shell.sh](../scripts/setup-shell.sh#L596) crée un dossier de sauvegarde même si aucune configuration ne change. Le manifeste peut alors contenir uniquement son en-tête. [rollback-shell.sh](../rollback/rollback-shell.sh#L189) sélectionne par défaut le dernier dossier, puis [refuse le manifeste vide](../rollback/rollback-shell.sh#L334). Une sauvegarde antérieure valide devient ainsi moins facile à retrouver.
+[setup-shell.sh](../scripts/setup-shell.sh) créait un dossier `shell-*` même lorsqu'aucune configuration ne changeait, ce qui amenait [rollback-shell.sh](../rollback/rollback-shell.sh) à sélectionner ce manifeste vide par défaut.
 
-**Correction proposée.** Identifier explicitement les sessions terminées sans changement de configuration. Conserver leur historique, les signaler dans `--list` et les exclure de la sélection automatique. Si la dernière sauvegarde est incomplète ou corrompue, signaler l’erreur sans choisir silencieusement une version plus ancienne.
+**Correctif appliqué.** Les sessions terminées sans changement de configuration sont explicitement marquées (`session-sans-config` + manifeste v2 vide scellé par `manifest.sha256`), conservées dans l'historique, signalées dans `--list` et ignorées lors de la sélection automatique. Toute sauvegarde incomplète ou corrompue reste immédiatement signalée sans repli silencieux vers une version antérieure.
 
-**Vérification.** Effectuer deux installations identiques, puis une installation avec le profil `ia`. Vérifier que `--list` distingue les trois sessions et que `--verify` sélectionne la sauvegarde contenant les configurations de la première installation.
+**Vérification (`t33`).** Deux installations `terminal` suivies d'une installation `ia` : `--list` distingue les trois dossiers, `--verify` sélectionne la sauvegarde de la première installation, et l'ajout d'une sauvegarde plus récente incomplète fait échouer `--verify`.
 
-### 4. Respecter la sélection des applications sans les outils CLI
+### 4. Respecter la sélection des applications sans les outils CLI — *Appliqué*
 
-Dans [setup-shell.sh](../scripts/setup-shell.sh#L369), le choix de Ghostty et de la police suffit à déclencher le traitement du Brewfile principal. [homebrew.inc](../scripts/lib/homebrew.inc#L161) parcourt alors aussi les 16 formules CLI, même si l’utilisateur les a refusées.
+Dans [setup-shell.sh](../scripts/setup-shell.sh), choisir uniquement Ghostty et la police faisait parcourir aussi les 16 formules CLI de `config/Brewfile` dans [homebrew.inc](../scripts/lib/homebrew.inc).
 
-**Correction proposée.** Transmettre à `traiter_brewfile` deux choix indépendants pour les formules et les casks. N’examiner que les catégories retenues.
+**Correctif appliqué.** `traiter_brewfile` accepte désormais deux paramètres indépendants (`inclure_formules` et `inclure_casks`) et n'examine que les catégories activées.
 
-**Vérification.** Simuler les quatre combinaisons du profil personnalisé. Avec les casks seuls, seules les entrées `ghostty` et `font-jetbrains-mono-nerd-font` doivent apparaître dans le plan d’installation.
+**Vérification (`t34`).** Les quatre combinaisons (`0/0`, `1/0`, `0/1`, `1/1`) sont vérifiées ; avec les casks seuls en profil personnalisé, seuls `ghostty` et `font-jetbrains-mono-nerd-font` figurent dans le plan.
 
-### 5. Vérifier les permissions lors de la restauration
+### 5. Vérifier les permissions lors de la restauration — *Appliqué*
 
-[rollback-shell.sh](../rollback/rollback-shell.sh#L313) considère un fichier comme conforme dès que son empreinte correspond. Une modification des permissions passe donc inaperçue. Quand une copie a lieu, [un échec de chmod](../rollback/rollback-shell.sh#L383) est également ignoré.
+[rollback-shell.sh](../rollback/rollback-shell.sh) ne comparait que l'empreinte du contenu et ignorait les échecs de `chmod`.
 
-**Correction proposée.** Pour les fichiers ordinaires dont le manifeste v2 indique un mode valide, comparer aussi les permissions. Signaler les écarts et prévoir leur correction après confirmation, sans réécrire le contenu identique. Vérifier le mode obtenu et signaler tout échec. Exclure les liens symboliques de cette opération.
+**Correctif appliqué.** Pour les fichiers ordinaires (liens symboliques exclus) dont le manifeste v2 contient un mode octal valide, les permissions sont comparées même lorsque le contenu est identique. Tout écart est signalé et corrigé après confirmation (`RESTAURER`) sans réécrire le fichier. Le mode obtenu après `chmod` est revérifié et tout échec fait échouer la restauration.
 
-**Vérification.** Sauvegarder un fichier en mode `600`, puis passer sa copie de travail en `644` sans modifier le contenu. La simulation doit indiquer l’écart. Après restauration, vérifier le retour à `600` et la conservation du contenu.
+**Vérification (`t35`).** Fichier sauvegardé en `600` puis passé en `644` sans changer son contenu : la simulation signale l'écart, la restauration rétablit `600` en conservant contenu et inode, et un échec simulé de `chmod` renvoie un code d'erreur.
 
 ## Priorité faible
 
-### 6. Faire échouer la validation si ShellCheck détecte une erreur
+### 6. Faire échouer la validation si ShellCheck détecte une erreur — *Appliqué*
 
-Dans [ci-macos.yml](../.github/workflows/ci-macos.yml#L29), le suffixe `|| true` neutralise le code de sortie de ShellCheck. Le contrôle est également ignoré si l’outil manque sur le runner.
+Dans [ci-macos.yml](../.github/workflows/ci-macos.yml), `|| true` neutralisait les erreurs ShellCheck et les bibliothèques `.inc` n'étaient pas incluses directement.
 
-**Correction proposée.** Retirer `|| true`, inclure les bibliothèques `.inc` dans l’analyse et rendre l’absence de ShellCheck explicite dans le bilan du workflow. Si le contrôle devient obligatoire, prévoir sa disponibilité sur le runner.
+**Correctif appliqué.** Suppression de `|| true`, installation de `shellcheck` si absent sur le runner CI (avec échec explicite s'il reste indisponible), ajout des directives `# shellcheck source=...` et inclusion de `scripts/formules.inc`, `scripts/sauvegarde.inc` et `scripts/lib/*.inc` dans l'étape ShellCheck.
 
-**Vérification.** Sur une branche de test, introduire un avertissement ShellCheck connu, vérifier que l’étape échoue, puis retirer l’avertissement et confirmer que l’étape réussit.
+**Vérification (`t36` et CI).** Vérification statique de la configuration CI dans `t36` et exécution réelle de ShellCheck lors du workflow GitHub Actions.
 
 ## État des vérifications
 
-La syntaxe des 15 fichiers Bash et de `config/zshrc`, le format des trois Brewfiles et `git diff --check` ont été vérifiés sans erreur. ShellCheck et le module Python `tomllib` étaient absents. La [suite de 30 tests](../tests/README.md) n’a pas été exécutée sur le Mac courant. Ajouter les scénarios ci-dessus à la suite avant la validation finale en environnement jetable.
+La syntaxe des scripts Bash et de `config/zshrc`, le format des trois Brewfiles et `git diff --check` sont vérifiés localement en lecture seule. ShellCheck et le module Python `tomllib` restant absents sur le Mac courant, la [suite de 36 tests](../tests/README.md) et l'analyse ShellCheck complète restent à exécuter sur un environnement macOS jetable ou via GitHub Actions.

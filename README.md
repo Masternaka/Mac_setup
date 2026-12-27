@@ -45,10 +45,11 @@ Assistant et scripts de configuration pour personnaliser de manière **sûre, mo
 ├── rollback/
 │   └── rollback-shell.sh             # Liste, vérification et restauration (sélective ou complète)
 ├── tests/
-│   ├── run-tests.sh                  # Suite de 30 tests isolés (environnement jetable uniquement)
+│   ├── run-tests.sh                  # Suite de 36 tests isolés (environnement jetable uniquement)
 │   └── README.md                     # Mode d'emploi des tests
 ├── docs/
 │   ├── etat-du-projet.md             # État d'avancement, décisions techniques, validations
+│   ├── recommandations-revue.md      # Suivi des 6 recommandations issues de la revue
 │   ├── securite-et-limites.md        # Sécurité, Homebrew, confiance Git et limites du rollback
 │   ├── recuperation-urgence.md       # Récupération d'urgence Zsh et guide de dépannage
 │   └── validation-mac-jetable.md     # Procédure de validation sur Mac jetable + tableau des tests
@@ -248,5 +249,6 @@ bash rollback/rollback-shell.sh --apply
 
 - [`docs/securite-et-limites.md`](docs/securite-et-limites.md) — Mécanismes de sécurité, verrouillage, provenance Git, effets indirects Homebrew et limites du retour arrière.
 - [`docs/recuperation-urgence.md`](docs/recuperation-urgence.md) — Procédure de récupération d'urgence si Zsh ne démarre plus et guide de dépannage.
-- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable et tableau des 30 tests.
+- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable et tableau des 36 tests.
+- [`docs/recommandations-revue.md`](docs/recommandations-revue.md) — Suivi des 6 correctifs issus de la revue statique.
 - [`docs/etat-du-projet.md`](docs/etat-du-projet.md) — État actuel du projet, correctifs appliqués, validations réalisées et restantes.

@@ -146,9 +146,9 @@ enregistrer_etat_initial() {
         printf '# homebrew_absent\n'
       fi
       printf '\n[plugins_git_initiaux]\n'
-      local entree nom url type_dest branche sentinelle rdir rev
+      local entree nom type_dest rdir rev
       for entree in "${GIT_REPOS_INVENTAIRE[@]}"; do
-        IFS='|' read -r nom url type_dest branche sentinelle <<< "$entree"
+        IFS='|' read -r nom _ type_dest _ _ <<< "$entree"
         rdir="$(resoudre_chemin_repo "$nom" "$type_dest")"
         if [[ -d "$rdir/.git" ]]; then
           rev="$(GIT_OPTIONAL_LOCKS=0 git -C "$rdir" rev-parse HEAD 2>/dev/null || echo 'inconnu')"
@@ -189,6 +189,84 @@ enregistrer_ajouts_session() {
   )
 }
 
+# Marque explicitement une session terminée proprement sans aucun changement
+# de fichier de configuration (historique conservé, non restaurable par défaut).
+enregistrer_marqueur_session_sans_config() {
+  local backup_dir="$1"
+  local profil="${2:-inconnu}"
+  if [[ "${DRY_RUN:-1}" -eq 1 || -z "$backup_dir" || ! -d "$backup_dir" ]]; then
+    return 0
+  fi
+  (
+    umask 077
+    {
+      printf 'statut=session_sans_changement_config\n'
+      printf 'profil=%s\n' "$profil"
+      printf 'date=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')"
+    } > "$backup_dir/session-sans-config"
+  )
+}
+
+# Lit le profil enregistré dans le marqueur session-sans-config (ou etat-initial.txt).
+_lire_profil_session() {
+  local dir="$1"
+  local fichier ligne
+  for fichier in "$dir/session-sans-config" "$dir/etat-initial.txt"; do
+    if [[ -f "$fichier" && ! -L "$fichier" ]]; then
+      while IFS= read -r ligne || [[ -n "$ligne" ]]; do
+        case "$ligne" in
+          profil=*)
+            printf '%s' "${ligne#profil=}"
+            return 0
+            ;;
+        esac
+      done < "$fichier"
+    fi
+  done
+  printf '%s' "inconnu"
+}
+
+# Retourne 0 uniquement si le dossier est une session explicitement terminée
+# sans changement de configuration : marqueur valide, manifeste v2 vide (en-tête
+# seul) et sceau SHA-256 intact. Une sauvegarde incomplète ou corrompue retourne 1.
+est_session_sans_config() {
+  local dir="$1"
+  local manifest="$dir/manifest.tsv"
+  local sceau="$dir/manifest.sha256"
+  local marqueur="$dir/session-sans-config"
+
+  [[ -d "$dir" && ! -L "$dir" ]] || return 1
+  [[ -f "$marqueur" && ! -L "$marqueur" ]] || return 1
+  [[ -f "$manifest" && ! -L "$manifest" ]] || return 1
+  [[ -f "$sceau" && ! -L "$sceau" ]] || return 1
+
+  local marqueur_ok=0 ligne
+  while IFS= read -r ligne || [[ -n "$ligne" ]]; do
+    if [[ "$ligne" == "statut=session_sans_changement_config" ]]; then
+      marqueur_ok=1
+      break
+    fi
+  done < "$marqueur"
+  [[ "$marqueur_ok" -eq 1 ]] || return 1
+
+  local entete="" nb_entrees=0
+  {
+    IFS= read -r entete || return 1
+    while IFS= read -r ligne || [[ -n "$ligne" ]]; do
+      [[ -z "$ligne" ]] && continue
+      nb_entrees=$((nb_entrees + 1))
+    done
+  } < "$manifest"
+
+  [[ "$entete" == $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie' ]] || return 1
+  [[ "$nb_entrees" -eq 0 ]] || return 1
+
+  local somme_actuelle somme_attendue
+  somme_actuelle="$(empreinte "$manifest" 2>/dev/null || echo '')"
+  somme_attendue="$(< "$sceau")"
+  [[ -n "$somme_actuelle" && "$somme_actuelle" == "$somme_attendue" ]]
+}
+
 # Liste les sauvegardes disponibles dans BACKUP_ROOT (lecture seule).
 lister_sauvegardes() {
   if [[ ! -d "$BACKUP_ROOT" ]]; then
@@ -196,16 +274,24 @@ lister_sauvegardes() {
     return 0
   fi
 
-  local count=0 candidate nom manifest format nb_lignes etat_sceau
+  local count_backups=0 count_sessions=0 candidate nom manifest format nb_lignes etat_sceau profil_sess
   for candidate in "$BACKUP_ROOT"/shell-*; do
     if [[ ! -d "$candidate" || -L "$candidate" ]]; then
       continue
     fi
     nom="$(basename -- "$candidate")"
+
+    if est_session_sans_config "$candidate"; then
+      profil_sess="$(_lire_profil_session "$candidate")"
+      printf '  - %-30s | session     | fichiers:  0 | profil: %-12s | état: sans changement de config (non restaurable)\n' "$nom" "$profil_sess"
+      count_sessions=$((count_sessions + 1))
+      continue
+    fi
+
     manifest="$candidate/manifest.tsv"
     if [[ ! -f "$manifest" ]]; then
       printf '  - %-30s [INCOMPLET : manifest.tsv absent]\n' "$nom"
-      count=$((count + 1))
+      count_backups=$((count_backups + 1))
       continue
     fi
 
@@ -237,12 +323,12 @@ lister_sauvegardes() {
     if [[ "$nb_lignes" -lt 0 ]]; then nb_lignes=0; fi
 
     printf '  - %-30s | format: %-11s | fichiers: %2d | état: %s\n' "$nom" "$format" "$nb_lignes" "$etat_sceau"
-    count=$((count + 1))
+    count_backups=$((count_backups + 1))
   done
 
-  if [[ "$count" -eq 0 ]]; then
+  if [[ $((count_backups + count_sessions)) -eq 0 ]]; then
     log_info "Aucune sauvegarde shell-* trouvée dans $BACKUP_ROOT."
   else
-    log_info "Total : $count sauvegarde(s) trouvée(s) dans $BACKUP_ROOT."
+    log_info "Total : $count_backups sauvegarde(s) restaurable(s), $count_sessions session(s) sans changement de config dans $BACKUP_ROOT."
   fi
 }

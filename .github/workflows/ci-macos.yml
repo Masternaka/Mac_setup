@@ -6,9 +6,34 @@ on:
     branches: [main]
 
 jobs:
+  shellcheck:
+    name: Analyse statique ShellCheck (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupération du dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérification ShellCheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            echo "::error::ShellCheck est indisponible sur ce runner ; validation statique impossible."
+            exit 1
+          fi
+          shellcheck --version
+          shellcheck -x -s bash \
+            mac-setup.sh \
+            scripts/setup-shell.sh \
+            scripts/update-shell.sh \
+            rollback/rollback-shell.sh \
+            tests/run-tests.sh
+          shellcheck -x -s bash -e SC2034,SC2154 \
+            scripts/formules.inc \
+            scripts/sauvegarde.inc \
+            scripts/lib/*.inc
+
   validate-macos:
     name: Tests statiques et fonctionnels isolés (macOS)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Récupération du dépôt
         uses: actions/checkout@v4
@@ -23,15 +48,7 @@ jobs:
       - name: Vérification syntaxique Zsh
         run: zsh -n config/zshrc
 
-      - name: Vérification ShellCheck (si disponible sur le runner)
-        run: |
-          if command -v shellcheck >/dev/null 2>&1; then
-            shellcheck -x -s bash mac-setup.sh scripts/setup-shell.sh scripts/update-shell.sh rollback/rollback-shell.sh tests/run-tests.sh || true
-          else
-            echo "shellcheck absent sur ce runner"
-          fi
-
-      - name: Suite de tests isolés (30 cas)
+      - name: Suite de tests isolés (36 cas)
         env:
           MAC_SETUP_ALLOW_DISPOSABLE_TESTS: "1"
         run: /bin/bash tests/run-tests.sh

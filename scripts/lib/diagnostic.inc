@@ -64,7 +64,8 @@ verifier_espace_disque() {
     _diag_warn "Impossible de déterminer l'espace disque disponible sur $HOME."
     return 0
   fi
-  local dispo_mo=$((dispo_ko / 1024))
+  local dispo_mo
+  dispo_mo=$((dispo_ko / 1024))
   if [[ "$dispo_mo" -lt "$min_mo" ]]; then
     _diag_err "Espace disque faible sur $HOME : ${dispo_mo} Mo disponibles (recommandé : >= ${min_mo} Mo)."
   else
@@ -73,10 +74,16 @@ verifier_espace_disque() {
 }
 
 # Vérifie si un dossier parent ou cible est accessible en écriture sans rien créer.
+# Usage : verifier_acces_ecriture_potentiel <chemin> <etiquette> [dossier|fichier]
 verifier_acces_ecriture_potentiel() {
   local chemin="$1"
   local etiquette="$2"
+  local type_cible="${3:-dossier}"
   local courant="$chemin"
+
+  if [[ "$type_cible" == "fichier" ]]; then
+    courant="$(dirname -- "$chemin")"
+  fi
 
   while [[ "$courant" != "/" && "$courant" != "." && ! -e "$courant" ]]; do
     courant="$(dirname -- "$courant")"
@@ -307,9 +314,9 @@ executer_diagnostic_complet() {
 
   # 7. Fichiers sources du projet
   if [[ "$besoin_configs" -eq 1 ]]; then
-    local entree src rel comp
+    local entree src
     for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-      IFS='|' read -r src rel comp <<< "$entree"
+      IFS='|' read -r src _ _ <<< "$entree"
       if [[ ! -f "$CONFIG_DIR/$src" || -L "$CONFIG_DIR/$src" ]]; then
         _diag_err "Fichier source manquant ou lien invalide dans le projet : $CONFIG_DIR/$src"
       fi
@@ -342,9 +349,9 @@ executer_diagnostic_complet() {
   fi
 
   # 9. État des dépôts Git (Oh My Zsh + plugins)
-  local g_entree g_nom g_url g_type g_branche g_sent g_dir
+  local g_entree g_nom g_type g_sent g_dir
   for g_entree in "${GIT_REPOS_INVENTAIRE[@]}"; do
-    IFS='|' read -r g_nom g_url g_type g_branche g_sent <<< "$g_entree"
+    IFS='|' read -r g_nom _ g_type _ g_sent <<< "$g_entree"
     g_dir="$(resoudre_chemin_repo "$g_nom" "$g_type")"
     if [[ -f "$g_dir/$g_sent" ]]; then
       if [[ -d "$g_dir/.git" ]]; then
@@ -374,11 +381,11 @@ executer_diagnostic_complet() {
 
   # 11. Conflits et état des fichiers de configuration
   if [[ "$besoin_configs" -eq 1 ]]; then
-    local c_entree c_src c_rel c_comp c_dest
+    local c_entree c_src c_rel c_dest
     for c_entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-      IFS='|' read -r c_src c_rel c_comp <<< "$c_entree"
+      IFS='|' read -r c_src c_rel _ <<< "$c_entree"
       c_dest="$HOME/$c_rel"
-      verifier_acces_ecriture_potentiel "${c_dest%/*}" "Dossier parent de $c_dest" || true
+      verifier_acces_ecriture_potentiel "$c_dest" "Destination $c_dest" "fichier" || true
       if [[ -L "$c_dest" ]]; then
         if [[ ! -e "$c_dest" ]]; then
           _diag_warn "Lien cassé          : $c_dest"

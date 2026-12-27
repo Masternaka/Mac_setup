@@ -4,14 +4,14 @@
 
 - **Architecture modulaire Bash 3.2** dans `scripts/lib/` (`commun.inc`, `verrou.inc`, `inventaire.inc`, `diagnostic.inc`, `zsh-protection.inc`, `homebrew.inc`, `git-plugins.inc`, `sauvegarde.inc`) tout en conservant les points d'entrée historiques (`setup-shell.sh`, `update-shell.sh`, `rollback-shell.sh`, `formules.inc`, `sauvegarde.inc`).
 - **Assistant interactif principal** [`mac-setup.sh`](../mac-setup.sh) avec affichage système, 14 actions groupées, sous-menus, confirmations supplémentaires en `--apply`, gestion propre de EOF et adaptation aux petits terminaux / `NO_COLOR`.
-- **Protection avancée de `~/.zshrc`** : détection d'état, détection statique d'outils (NVM, Pyenv, Conda, Go, Cargo, Android SDK, SDKMAN, PATH...), comparaison avec masquage des secrets, choix par défaut « conserver », préservation de `~/.zshrc.local`.
+- **Protection avancée de `~/.zshrc`** : détection d'état, détection statique d'outils (NVM, Pyenv, Conda, Go, Cargo, Android SDK, SDKMAN, PATH...), décision préalable avant toute installation Homebrew/Git/Yazi avec contrôle d'empreinte avant déploiement, comparaison avec masquage des secrets, choix par défaut « conserver », préservation de `~/.zshrc.local`.
 - **Diagnostic centralisé** (`--status` / `--check`) vérifiant macOS, architecture, shell, Bash, Zsh, Homebrew, Git, dépendances, sources, destinations, permissions, liens symboliques, conflits, sauvegardes, espace disque, verrou actif et installations partielles, bloquant `--apply` sur erreur critique.
 - **Sécurisation Git** : inventaire unique, vérification de provenance (`remote.origin.url`), branche, upstream, propreté, sentinelle, `--ff-only`, révisions avant/après et fichier facultatif `config/plugins-lock.tsv`.
-- **Gestion contrôlée de Homebrew** : 3 Brewfiles séparés, 4 modes (`manquants`, `maj`, `selection`, `ignorer`), `HOMEBREW_NO_AUTO_UPDATE=1` sur installations ciblées, gestion explicite des erreurs.
-- **Sauvegardes versionnées (v2)** : manifeste v2 avec permissions et empreintes SHA-256, compatibilité v1 et v0, `etat-initial.txt`, `ajouts-session.tsv`, `--list`, `--verify`, `--only`, `--backup-only`.
-- **Verrouillage concurrentiel** (`mkdir` atomique, PID, détection de verrou abandonné, pièges `INT`/`TERM`/`EXIT`).
+- **Gestion contrôlée de Homebrew** : 3 Brewfiles séparés, filtrage indépendant formules/casks, 4 modes (`manquants`, `maj`, `selection`, `ignorer`), `HOMEBREW_NO_AUTO_UPDATE=1` sur installations ciblées, gestion explicite des erreurs.
+- **Sauvegardes versionnées (v2)** : manifeste v2 avec permissions vérifiées et restaurées sans réécriture inutile, empreintes SHA-256, compatibilité v1 et v0, distinction explicite des sessions sans changement de configuration, `etat-initial.txt`, `ajouts-session.tsv`, `--list`, `--verify`, `--only`, `--backup-only`.
+- **Verrouillage concurrentiel** (`mkdir` atomique, écriture atomique de `owner`, attente brève si propriétaire en cours d'initialisation, reprise atomique sérialisée d'un verrou abandonné, pièges `INT`/`TERM`/`EXIT`).
 - **Rapports finaux structurés**, codes de sortie normalisés et journalisation facultative protégée (`--log` en `--apply`).
-- **Suite de 30 tests isolés** (`tests/run-tests.sh`) + **workflow GitHub Actions** (`.github/workflows/ci-macos.yml`).
+- **Suite de 36 tests isolés** (`tests/run-tests.sh`) + **workflow GitHub Actions** (`.github/workflows/ci-macos.yml`) avec ShellCheck bloquant incluant les bibliothèques `.inc`.
 - **Documentation complète** dans `README.md` et `docs/`.
 
 ---
@@ -27,6 +27,12 @@
 - Non-respect de la variable `NO_COLOR`.
 - Absence de vérification de l'espace disque, des permissions d'écriture et des installations partielles au diagnostic.
 - Absence d'options `--list`, `--verify` et `--only` sur `rollback-shell.sh`.
+- Fenêtre de concurrence entre la création du verrou et l'écriture de `owner`, ainsi que la reprise concurrente d'un verrou abandonné.
+- Décision `~/.zshrc` demandée après les installations Homebrew/Git/Yazi (désormais demandée en amont avec contrôle d'empreinte).
+- Sélection automatique par `rollback-shell.sh` d'une session terminée sans changement de configuration au lieu de la dernière sauvegarde restaurable.
+- Inclusion involontaire des formules CLI lorsqu'un profil personnalisé ne sélectionne que les casks de `config/Brewfile`.
+- Écarts de permissions non détectés sur fichier au contenu identique et échecs de `chmod` ignorés lors du retour arrière.
+- Neutralisation de ShellCheck (`|| true`) et omission directe des fichiers `.inc` dans le workflow CI.
 
 ---
 

@@ -1,6 +1,6 @@
 # Tests automatisés (environnement jetable uniquement)
 
-Le script [`tests/run-tests.sh`](run-tests.sh) regroupe **30 tests** couvrant la validation statique, la simulation, l'installation, la protection de `~/.zshrc`, Homebrew, Git, les sauvegardes, le retour arrière, les verrous, les permissions et les codes de sortie.
+Le script [`tests/run-tests.sh`](run-tests.sh) regroupe **36 tests** couvrant la validation statique, la simulation, l'installation, la protection de `~/.zshrc`, Homebrew, Git, les sauvegardes, le retour arrière, les verrous, les permissions et les codes de sortie.
 
 ## Garde-fous de sécurité
 

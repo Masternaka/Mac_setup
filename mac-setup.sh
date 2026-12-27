@@ -43,13 +43,17 @@ OH_MY_ZSH_DIR="$HOME/.oh-my-zsh"
 ZSH_CUSTOM_DIR="${ZSH_CUSTOM:-$OH_MY_ZSH_DIR/custom}"
 BACKUP_ROOT="$HOME/.mac-setup-backups"
 YAZI_FLAVORS_DIR="$HOME/.config/yazi/flavors"
-GHOSTTY_MACOS_ALT_DIR="$HOME/Library/Application Support/com.mitchellh.ghostty"
 
 # --- Chargement des bibliothèques (lecture seule pour l'affichage) ---
+# shellcheck source=scripts/lib/commun.inc
 source "$SCRIPT_DIR/lib/commun.inc"
+# shellcheck source=scripts/lib/inventaire.inc
 source "$SCRIPT_DIR/lib/inventaire.inc"
+# shellcheck source=scripts/lib/sauvegarde.inc
 source "$SCRIPT_DIR/lib/sauvegarde.inc"
+# shellcheck source=scripts/lib/zsh-protection.inc
 source "$SCRIPT_DIR/lib/zsh-protection.inc"
+# shellcheck source=scripts/lib/diagnostic.inc
 source "$SCRIPT_DIR/lib/diagnostic.inc"
 
 # --- Modes ---
@@ -323,7 +327,7 @@ afficher_entete_menu() {
   echo ""
   printf '   8. Vérifier les mises à jour\n'
   printf '   9. Mettre à jour les composants\n'
-  printf '  10. Vérifier l’intégrité des sauvegardes\n'
+  printf "  10. Vérifier l'intégrité des sauvegardes\n"
   echo ""
   printf '  %s── SAUVEGARDES ──────────────────────────────%s\n' "$C_DIM" "$C_RESET"
   echo ""
@@ -342,17 +346,17 @@ afficher_entete_menu() {
 action_verifier_conflits() {
   echo ""
   log_info "=== Vérification des conflits de configuration (lecture seule) ==="
-  local entree src rel comp dest etat
+  local entree src rel dest etat
   for entree in "${CONFIG_FILES_INVENTAIRE[@]}"; do
-    IFS='|' read -r src rel comp <<< "$entree"
+    IFS='|' read -r src rel _ <<< "$entree"
     dest="$HOME/$rel"
     if [[ "$rel" == ".zshrc" ]]; then
       etat="$(analyser_etat_zshrc "$dest" "$CONFIG_DIR/$src")"
       case "$etat" in
-        absent) log_info "~/.zshrc absent (aucun conflit)" ;;
-        identique) log_ok "~/.zshrc identique au projet" ;;
+        absent) log_info "Le fichier ~/.zshrc est absent (aucun conflit)" ;;
+        identique) log_ok "Le fichier ~/.zshrc est identique au projet" ;;
         *)
-          log_warn "~/.zshrc en conflit potentiel (état : $etat)"
+          log_warn "Le fichier ~/.zshrc est en conflit potentiel (état : $etat)"
           if [[ -f "$dest" ]]; then
             detecter_outils_zshrc "$dest"
             local nb="${#ZSHRC_OUTILS_DETECTES[@]}"
