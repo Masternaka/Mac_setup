@@ -6,6 +6,31 @@ on:
     branches: [main]
 
 jobs:
+  shellcheck:
+    name: Analyse statique ShellCheck (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupération du dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérification ShellCheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            echo "::error::ShellCheck est indisponible sur ce runner ; validation statique impossible."
+            exit 1
+          fi
+          shellcheck --version
+          shellcheck -x -s bash \
+            mac-setup.sh \
+            scripts/setup-shell.sh \
+            scripts/update-shell.sh \
+            rollback/rollback-shell.sh \
+            tests/run-tests.sh
+          shellcheck -x -s bash -e SC2034,SC2154 \
+            scripts/formules.inc \
+            scripts/sauvegarde.inc \
+            scripts/lib/*.inc
+
   validate-macos:
     name: Tests statiques et fonctionnels isolés (macOS)
     runs-on: macos-15-intel
@@ -22,28 +47,6 @@ jobs:
 
       - name: Vérification syntaxique Zsh
         run: zsh -n config/zshrc
-
-      - name: Vérification ShellCheck
-        run: |
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            echo "ShellCheck absent sur ce runner : installation sur le runner CI jetable..."
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install shellcheck
-          fi
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            echo "::error::ShellCheck est indisponible sur ce runner ; validation statique impossible."
-            exit 1
-          fi
-          shellcheck --version
-          shellcheck -x -s bash \
-            mac-setup.sh \
-            scripts/setup-shell.sh \
-            scripts/update-shell.sh \
-            rollback/rollback-shell.sh \
-            tests/run-tests.sh
-          shellcheck -x -s bash -e SC2034,SC2154 \
-            scripts/formules.inc \
-            scripts/sauvegarde.inc \
-            scripts/lib/*.inc
 
       - name: Suite de tests isolés (36 cas)
         env:
