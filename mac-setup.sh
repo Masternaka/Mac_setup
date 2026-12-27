@@ -244,8 +244,8 @@ action_verifier_conflits() {
     if [[ "$rel" == ".zshrc" ]]; then
       etat="$(analyser_etat_zshrc "$dest" "$CONFIG_DIR/$src")"
       case "$etat" in
-        absent) log_info '~/.zshrc absent (aucun conflit)' ;;
-        identique) log_ok '~/.zshrc identique au projet' ;;
+        absent) log_info "Le fichier ~/.zshrc est absent (aucun conflit)" ;;
+        identique) log_ok "Le fichier ~/.zshrc est identique au projet" ;;
         *)
           log_warn "Le fichier ~/.zshrc est en conflit potentiel (état : $etat)"
           if [[ -f "$dest" ]]; then

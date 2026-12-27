@@ -140,7 +140,7 @@ comparer_zshrc_securise() {
   if command -v diff >/dev/null 2>&1; then
     # Utilisation de substitution de processus en lecture seule (compatible Bash 3.2)
     diff -u \
-      --label '~/.zshrc (actuel, secrets masqués)' \
+      --label "Actuel (~/.zshrc, secrets masqués)" \
       --label "config/zshrc (Mac_setup)" \
       <(_filtrer_secrets_flux < "$actuel") \
       <(_filtrer_secrets_flux < "$nouveau") || true
@@ -165,17 +165,17 @@ decider_action_zshrc() {
 
   case "$etat" in
     absent)
-      log_info '~/.zshrc absent : déploiement de la configuration Mac_setup prévu.'
+      log_info "Le fichier ~/.zshrc est absent : déploiement de la configuration Mac_setup prévu."
       ZSHRC_DECISION="remplacer"
       return 0
       ;;
     identique)
-      log_ok '~/.zshrc est déjà identique à la configuration Mac_setup.'
+      log_ok "Le fichier ~/.zshrc est déjà identique à la configuration Mac_setup."
       ZSHRC_DECISION="remplacer"
       return 0
       ;;
     dossier)
-      arreter '~/.zshrc est un dossier (un fichier est attendu).'
+      arreter "Le chemin ~/.zshrc est un dossier (un fichier est attendu)."
       ;;
   esac
 
@@ -185,10 +185,10 @@ decider_action_zshrc() {
       log_warn "Le fichier ~/.zshrc est un lien symbolique vers : $(readlink -- "$dest" 2>/dev/null || echo 'inconnu')"
       ;;
     lien_casse)
-      log_warn '~/.zshrc est un lien symbolique cassé.'
+      log_warn "Le fichier ~/.zshrc est un lien symbolique cassé."
       ;;
     gere_modifie)
-      log_warn '~/.zshrc semble géré par Mac_setup mais a été modifié depuis le dernier déploiement.'
+      log_warn "Le fichier ~/.zshrc semble géré par Mac_setup mais a été modifié depuis le dernier déploiement."
       ;;
     personnalise)
       log_warn "Une configuration ~/.zshrc personnalisée a été détectée."
@@ -209,7 +209,7 @@ decider_action_zshrc() {
   fi
 
   if [[ -f "$HOME/.zshrc.local" ]]; then
-    log_ok '~/.zshrc.local détecté : il sera intégralement préservé et chargé automatiquement.'
+    log_ok "Le fichier ~/.zshrc.local est détecté : il sera intégralement préservé et chargé automatiquement."
   else
     log_info "Astuce : tes réglages personnels peuvent être placés dans ~/.zshrc.local (jamais écrasé)."
   fi
