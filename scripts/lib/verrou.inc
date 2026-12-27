@@ -179,7 +179,7 @@ acquerir_verrou() {
     exit "${EXIT_LOCK:-4}"
   fi
 
-  mkdir -p -m 700 "$base_dir"
+  (umask 077 && mkdir -p "$base_dir")
   LOCK_DIR="$base_dir/.mac-setup.lock"
   LOCK_RECOVERY_DIR="$base_dir/.mac-setup.lock.reprise"
 

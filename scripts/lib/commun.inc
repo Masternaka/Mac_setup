@@ -82,7 +82,7 @@ init_log_file() {
     LOG_FILE=""
     return 0
   fi
-  mkdir -p -m 700 "$log_dir"
+  (umask 077 && mkdir -p "$log_dir")
   LOG_FILE="$log_dir/${prefixe}-$(date +%Y%m%d_%H%M%S)-$$.log"
   (umask 077 && : > "$LOG_FILE")
   log_info "Journal d'exécution : $LOG_FILE"
