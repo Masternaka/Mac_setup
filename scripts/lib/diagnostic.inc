@@ -252,6 +252,8 @@ detecter_cle_racine_schema_yazi() {
   local fichier="$1"
   local ligne="" num_ligne=0
   local motif_section='^[[:space:]]*\['
+  # SC2016 intentionnel : $schema doit rester littéral dans l'expression régulière.
+  # shellcheck disable=SC2016
   local motif_schema='^[[:space:]]*["'\'']?\$schema["'\'']?[[:space:]]*='
 
   [[ -f "$fichier" && -r "$fichier" ]] || return 1

@@ -237,7 +237,7 @@ guider_preparation() (
         apple_lance=1
       fi
       if [[ "$DRY_RUN" -eq 0 ]]; then
-        if ! reponse="$(lire_reponse '  Termine l’installation Apple. Revérifier maintenant ? [o/N] : ')"; then
+        if ! reponse="$(lire_reponse "  Termine l'installation Apple. Revérifier maintenant ? [o/N] : ")"; then
           return 0
         fi
         [[ "$reponse" == o || "$reponse" == O ]] || return 0

@@ -1002,6 +1002,8 @@ t37_yazi_schema_check() {
   local f schema_url
   for f in yazi keymap theme; do
     schema_url="https://yazi-rs.github.io/schemas/${f}.json"
+    # SC2016 intentionnel : \$schema et les classes de caractères restent littéraux.
+    # shellcheck disable=SC2016
     if ! grep -Fxq "#:schema ${schema_url}" "$PROJECT_DIR/config/yazi/${f}.toml" \
        || grep -Eq '^[[:space:]]*["'\'']?\$schema["'\'']?[[:space:]]*=' "$PROJECT_DIR/config/yazi/${f}.toml"; then
       fail "37. Source Yazi invalide : config/yazi/${f}.toml"
