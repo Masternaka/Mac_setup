@@ -1,9 +1,12 @@
 # État du projet — Mac_setup
 
+> **Document historique — archivé le 31 décembre 2026.**
+> Ce document n'est plus maintenu et son contenu peut être obsolète. Voir [`deepseek-review-2026-12-31.md`](../deepseek-review-2026-12-31.md) pour l'état et les recommandations à jour, [`validation-mac-jetable.md`](../validation-mac-jetable.md) pour la validation, et le [README](../../README.md) pour l'index de la documentation.
+
 ## 1. Ce qui est terminé
 
 - **Architecture modulaire Bash 3.2** dans `scripts/lib/` (`commun.inc`, `verrou.inc`, `inventaire.inc`, `diagnostic.inc`, `zsh-protection.inc`, `homebrew.inc`, `git-plugins.inc`, `sauvegarde.inc`) tout en conservant les points d'entrée historiques (`setup-shell.sh`, `update-shell.sh`, `rollback-shell.sh`, `formules.inc`, `sauvegarde.inc`).
-- **Assistant interactif principal** [`mac-setup.sh`](../mac-setup.sh) avec affichage système, 14 actions groupées, sous-menus, confirmations supplémentaires en `--apply`, gestion propre de EOF et adaptation aux petits terminaux / `NO_COLOR`.
+- **Assistant interactif principal** [`mac-setup.sh`](../../mac-setup.sh) avec affichage système, 14 actions groupées, sous-menus, confirmations supplémentaires en `--apply`, gestion propre de EOF et adaptation aux petits terminaux / `NO_COLOR`.
 - **Protection avancée de `~/.zshrc`** : détection d'état, détection statique d'outils (NVM, Pyenv, Conda, Go, Cargo, Android SDK, SDKMAN, PATH...), décision préalable avant toute installation Homebrew/Git/Yazi avec contrôle d'empreinte avant déploiement, comparaison avec masquage des secrets, choix par défaut « conserver », préservation de `~/.zshrc.local`.
 - **Diagnostic centralisé** (`--status` / `--check`) vérifiant macOS, architecture, shell, Bash, Zsh, Homebrew, Git, dépendances, sources, destinations, permissions, liens symboliques, conflits, sauvegardes, espace disque, verrou actif et installations partielles, bloquant `--apply` sur erreur critique.
 - **Sécurisation Git** : inventaire unique, vérification de provenance (`remote.origin.url`), branche, upstream, propreté, sentinelle, `--ff-only`, révisions avant/après et fichier facultatif `config/plugins-lock.tsv`.

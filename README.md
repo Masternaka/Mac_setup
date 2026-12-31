@@ -48,11 +48,11 @@ Assistant et scripts de configuration pour personnaliser de manière **sûre, mo
 │   ├── run-tests.sh                  # Suite de 37 tests isolés (environnement jetable uniquement)
 │   └── README.md                     # Mode d'emploi des tests
 ├── docs/
-│   ├── etat-du-projet.md             # État d'avancement, décisions techniques, validations
-│   ├── recommandations-revue.md      # Suivi des 6 recommandations issues de la revue
+│   ├── deepseek-review-2026-12-31.md # Revue, état des lieux et plan d'action
 │   ├── securite-et-limites.md        # Sécurité, Homebrew, confiance Git et limites du rollback
 │   ├── recuperation-urgence.md       # Récupération d'urgence Zsh et guide de dépannage
-│   └── validation-mac-jetable.md     # Procédure de validation sur Mac jetable + tableau des tests
+│   ├── validation-mac-jetable.md     # Validation sur Mac jetable, tableau des tests et suivi
+│   └── archive/                      # Documents historiques non maintenus
 └── .github/
     └── workflows/
         └── ci-macos.yml              # Workflow GitHub Actions sur runner macOS temporaire
@@ -253,8 +253,8 @@ bash rollback/rollback-shell.sh --apply
 
 ## Documentation complémentaire
 
+- [`docs/deepseek-review-2026-12-31.md`](docs/deepseek-review-2026-12-31.md) — Revue du 31 décembre 2026 : état des lieux, vérifications et plan d'action priorisé (R1 à R12).
 - [`docs/securite-et-limites.md`](docs/securite-et-limites.md) — Mécanismes de sécurité, verrouillage, provenance Git, effets indirects Homebrew et limites du retour arrière.
 - [`docs/recuperation-urgence.md`](docs/recuperation-urgence.md) — Procédure de récupération d'urgence si Zsh ne démarre plus et guide de dépannage.
-- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable et tableau des 37 tests.
-- [`docs/recommandations-revue.md`](docs/recommandations-revue.md) — Suivi des 6 correctifs issus de la revue statique.
-- [`docs/etat-du-projet.md`](docs/etat-du-projet.md) — État actuel du projet, correctifs appliqués, validations réalisées et restantes.
+- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable, tableau des 37 tests et suivi des validations.
+- [`docs/archive/`](docs/archive/README.md) — Documents historiques non maintenus (état du projet, prochaines étapes, revue de la PR #1, audit de fiabilité du 27 décembre 2026).

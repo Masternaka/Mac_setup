@@ -1,5 +1,8 @@
 # Prochaines étapes — Mac_setup
 
+> **Document historique — archivé le 31 décembre 2026.**
+> Ce document n'est plus maintenu et son contenu peut être obsolète. Voir [`deepseek-review-2026-12-31.md`](../deepseek-review-2026-12-31.md) (plan d'action, R1 à R12) et [`validation-mac-jetable.md`](../validation-mac-jetable.md) (procédure de validation).
+
 Ce guide récapitule les étapes à suivre maintenant que la PR #1 (`fix/recommandations-revue`) est validée en CI (ShellCheck vert et 36/36 tests isolés réussis sur macOS).
 
 ---
@@ -18,7 +21,7 @@ Ce guide récapitule les étapes à suivre maintenant que la PR #1 (`fix/recomma
 
 ## Étape 2 : Validation réelle sur une VM macOS jetable
 
-*(Voir aussi le détail dans [`validation-mac-jetable.md`](validation-mac-jetable.md).)*
+*(Voir aussi le détail dans [`validation-mac-jetable.md`](../validation-mac-jetable.md).)*
 
 ### Préparation
 - [ ] Prendre un **instantané (snapshot)** de la VM macOS avant le test.
@@ -64,7 +67,7 @@ bash rollback/rollback-shell.sh --apply
 
 *(À faire uniquement une fois l'étape 2 validée sur la VM.)*
 
-1. *(Optionnel)* Après une première installation validée, figer les commits SHA-1 vérifiés d'Oh My Zsh et des 5 plugins Zsh dans [`config/plugins-lock.tsv`](../config/plugins-lock.tsv).
+1. *(Optionnel)* Après une première installation validée, figer les commits SHA-1 vérifiés d'Oh My Zsh et des 5 plugins Zsh dans [`config/plugins-lock.tsv`](../../config/plugins-lock.tsv).
 2. Exécuter le diagnostic et la simulation sur le Mac principal (lecture seule, aucune modification) :
    ```bash
    bash mac-setup.sh --status
@@ -75,4 +78,4 @@ bash rollback/rollback-shell.sh --apply
    bash mac-setup.sh --apply
    ```
    *(ou directement `bash scripts/setup-shell.sh --profile terminal --apply --log`).*
-4. En cas de problème au redémarrage de Zsh, suivre [`recuperation-urgence.md`](recuperation-urgence.md).
+4. En cas de problème au redémarrage de Zsh, suivre [`recuperation-urgence.md`](../recuperation-urgence.md).
