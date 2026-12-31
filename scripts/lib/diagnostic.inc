@@ -7,6 +7,7 @@
 
 DIAG_CRITIQUE=0
 DIAG_AVERTISSEMENTS=0
+DIAG_PARENTS_SIGNALES=""
 
 _diag_ok() {
   log_ok "$*"
@@ -73,13 +74,46 @@ verifier_espace_disque() {
   fi
 }
 
-# Vérifie si un dossier parent ou cible est accessible en écriture sans rien créer.
+# Vérifie toute la chaîne des dossiers parents d'un chemin (et la cible elle-même
+# si type_cible=dossier) sans jamais rien créer.
+# Signale une erreur critique pour tout parent (ou dossier cible) lié ou non-dossier.
+# S'arrête à $HOME lorsque le chemin se trouve sous $HOME (évite les faux positifs
+# liés aux liens système macOS comme /tmp -> /private/tmp ou /var -> /private/var).
+# Usage : verifier_chaine_parents <chemin> <etiquette> [dossier|fichier]
+verifier_chaine_parents() {
+  local courant="$1" etiquette="$2" raison
+  if [[ "${3:-dossier}" == fichier ]]; then
+    courant="$(dirname -- "$courant")"
+  fi
+  while [[ "$courant" != "${HOME%/}" && "$courant" != / && "$courant" != . ]]; do
+    if [[ -L "$courant" || ( -e "$courant" && ! -d "$courant" ) ]]; then
+      if ! contient_element "$DIAG_PARENTS_SIGNALES" "$courant"; then
+        DIAG_PARENTS_SIGNALES+=$'\n'"$courant"
+        raison="un dossier est attendu"
+        if [[ -L "$courant" ]]; then
+          raison="lien symbolique refusé"
+        fi
+        _diag_err "$etiquette : $raison ($courant)"
+      fi
+      return 1
+    fi
+    courant="$(dirname -- "$courant")"
+  done
+  return 0
+}
+
+# Vérifie si un dossier parent ou cible est accessible en écriture sans rien créer,
+# après contrôle de toute la chaîne de parents.
 # Usage : verifier_acces_ecriture_potentiel <chemin> <etiquette> [dossier|fichier]
 verifier_acces_ecriture_potentiel() {
   local chemin="$1"
   local etiquette="$2"
   local type_cible="${3:-dossier}"
   local courant="$chemin"
+
+  if ! verifier_chaine_parents "$chemin" "$etiquette" "$type_cible"; then
+    return 1
+  fi
 
   if [[ "$type_cible" == "fichier" ]]; then
     courant="$(dirname -- "$chemin")"
@@ -89,7 +123,7 @@ verifier_acces_ecriture_potentiel() {
     courant="$(dirname -- "$courant")"
   done
 
-  if [[ -L "$chemin" ]]; then
+  if [[ "$type_cible" == "fichier" && -L "$chemin" ]]; then
     _diag_warn "$etiquette est un lien symbolique : $chemin"
   fi
 
@@ -103,6 +137,44 @@ verifier_acces_ecriture_potentiel() {
     return 1
   fi
   return 0
+}
+
+# Inspecte /Applications et ~/Applications (racines surchargeables) pour les
+# casks des trois Brewfiles afin de signaler les applications présentes hors Homebrew.
+verifier_apps_hors_brew() {
+  local casks_brew=""
+
+  if [[ "${BREW_DISPONIBLE:-0}" -eq 1 ]]; then
+    if ! casks_brew="$(brew list --cask -1 2>/dev/null)"; then
+      _diag_warn "Impossible de lire les casks Homebrew installés ; détection des applications hors Homebrew non vérifiable."
+      return 0
+    fi
+  fi
+
+  local bf cask chemin_app casks_vus=""
+  for bf in "Brewfile" "Brewfile.ia" "Brewfile.apps"; do
+    if [[ ! -f "$CONFIG_DIR/$bf" || -L "$CONFIG_DIR/$bf" ]]; then
+      continue
+    fi
+    if ! lire_brewfile "$CONFIG_DIR/$bf"; then
+      continue
+    fi
+    if [[ "${#BREW_CASKS[@]}" -eq 0 ]]; then
+      continue
+    fi
+    for cask in "${BREW_CASKS[@]}"; do
+      if contient_element "$casks_vus" "$cask"; then
+        continue
+      fi
+      casks_vus="${casks_vus}"$'\n'"$cask"
+      if contient_element "$casks_brew" "$cask"; then
+        continue
+      fi
+      if chemin_app="$(detecter_app_hors_brew "$cask")"; then
+        _diag_warn "Application présente hors Homebrew ($cask) : $chemin_app"
+      fi
+    done
+  done
 }
 
 # Vérifie les installations partielles précédentes (dossiers temporaires orphelins,
@@ -283,9 +355,11 @@ executer_diagnostic_complet() {
   local besoin_brew="${1:-1}"
   local besoin_git="${2:-1}"
   local besoin_configs="${3:-1}"
+  local besoin_yazi="${DO_YAZI_FLAVORS:-$besoin_git}"
 
   DIAG_CRITIQUE=0
   DIAG_AVERTISSEMENTS=0
+  DIAG_PARENTS_SIGNALES=""
 
   log_info "=== Diagnostic complet du système (lecture seule) ==="
 
@@ -368,19 +442,14 @@ executer_diagnostic_complet() {
         _diag_warn "Inventaire Homebrew absent : $CONFIG_DIR/$bf"
       fi
     done
+    verifier_apps_hors_brew
   fi
 
-  # 8. Dossiers de destination, permissions et liens symboliques parents
-  if [[ -L "$BACKUP_ROOT" ]]; then
-    _diag_err "Le dossier de sauvegardes est un lien symbolique (refusé) : $BACKUP_ROOT"
-  else
-    verifier_acces_ecriture_potentiel "$BACKUP_ROOT" "Dossier de sauvegardes ($BACKUP_ROOT)" || true
-  fi
+  # 8. Dossiers de destination, permissions et chaînes de parents
+  verifier_acces_ecriture_potentiel "$BACKUP_ROOT" "Dossier de sauvegardes ($BACKUP_ROOT)" "dossier" || true
 
-  if [[ -L "$HOME/.config" ]]; then
-    _diag_err "Le dossier parent ~/.config est un lien symbolique (refusé par sécurité)."
-  else
-    verifier_acces_ecriture_potentiel "$HOME/.config" "Dossier ~/.config" || true
+  if [[ "$besoin_configs" -eq 1 || "$besoin_yazi" -eq 1 ]]; then
+    verifier_acces_ecriture_potentiel "$HOME/.config" "Dossier ~/.config" "dossier" || true
   fi
 
   # 9. État des dépôts Git (Oh My Zsh + plugins)
@@ -388,6 +457,9 @@ executer_diagnostic_complet() {
   for g_entree in "${GIT_REPOS_INVENTAIRE[@]}"; do
     IFS='|' read -r g_nom _ g_type _ g_sent <<< "$g_entree"
     g_dir="$(resoudre_chemin_repo "$g_nom" "$g_type")"
+    if [[ "$besoin_git" -eq 1 ]]; then
+      verifier_acces_ecriture_potentiel "$g_dir" "Dépôt Git $g_nom ($g_dir)" "dossier" || true
+    fi
     if [[ -f "$g_dir/$g_sent" ]]; then
       if [[ -d "$g_dir/.git" ]]; then
         _diag_ok "Dépôt Git présent   : $g_nom ($g_dir)"
@@ -405,6 +477,9 @@ executer_diagnostic_complet() {
   local fl fdir
   for fl in "${YAZI_FLAVORS_INVENTAIRE[@]}"; do
     fdir="$YAZI_FLAVORS_DIR/$fl.yazi"
+    if [[ "$besoin_yazi" -eq 1 ]]; then
+      verifier_acces_ecriture_potentiel "$fdir" "Flavor Yazi $fl ($fdir)" "dossier" || true
+    fi
     if [[ -f "$fdir/flavor.toml" ]]; then
       _diag_ok "Flavor Yazi présent : $fl"
     elif [[ -d "$fdir" ]]; then

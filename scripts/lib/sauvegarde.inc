@@ -17,7 +17,7 @@ verifier_contexte() {
     arreter "Dossier de sauvegarde lié refusé : $BACKUP_ROOT"
   fi
   local outil
-  for outil in shasum readlink cp mkdir mv rmdir unlink dirname stat; do
+  for outil in shasum readlink cp mkdir mv rmdir unlink dirname stat chmod; do
     if ! command -v "$outil" >/dev/null 2>&1; then
       arreter "Commande système indispensable manquante : $outil"
     fi
@@ -81,9 +81,15 @@ copier_et_verifier() {
 
 # Préparer la copie sur le même volume puis remplacer atomiquement.
 # Sur macOS, mv -h remplace le lien lui-même, même s'il pointe vers un répertoire.
+# Un 5e argument optionnel (mode octal, ex: 600) applique et vérifie les
+# permissions sur la copie temporaire avant le remplacement atomique.
 remplacer() {
-  local source="$1" dest="$2" avant="$3" apres="$4" actuel dossier
+  local source="$1" dest="$2" avant="$3" apres="$4" mode_cible="${5:-}"
+  local actuel dossier
   verifier_parents "$dest"
+  if [[ -n "$mode_cible" && ! "$mode_cible" =~ ^[0-7]{3,4}$ ]]; then
+    arreter "Mode de permissions invalide pour $dest : $mode_cible"
+  fi
   dossier="${dest}.mac-setup-$$"
   run mkdir -p "$(dirname -- "$dest")"
   run mkdir -m 700 "$dossier"
@@ -92,6 +98,15 @@ remplacer() {
     enregistrer_temp "$dossier"
   fi
   copier_et_verifier "$source" "$dossier/copie" "$apres"
+  if [[ -n "$mode_cible" ]]; then
+    if [[ "$DRY_RUN" -eq 0 && ( -L "$dossier/copie" || ! -f "$dossier/copie" ) ]]; then
+      arreter "Copie temporaire non ordinaire : $dest"
+    fi
+    run chmod "$mode_cible" "$dossier/copie" || arreter "Échec du changement de permissions : $dest"
+    if [[ "$DRY_RUN" -eq 0 && "$(permissions_fichier "$dossier/copie")" != "${mode_cible#0}" ]]; then
+      arreter "Permissions de la copie temporaire non conformes : $dest"
+    fi
+  fi
   actuel="$(empreinte "$dest")"
   if [[ "$actuel" != "$avant" ]]; then
     if [[ "${DRY_RUN:-1}" -eq 0 ]]; then
@@ -267,6 +282,34 @@ est_session_sans_config() {
   [[ -n "$somme_actuelle" && "$somme_actuelle" == "$somme_attendue" ]]
 }
 
+# Retourne 0 si le dossier suit la convention de session isolée (session-*),
+# hors glob shell-* et sans manifeste de sauvegarde.
+est_session_isolee() {
+  local dir="$1"
+  local nom
+  [[ -d "$dir" && ! -L "$dir" ]] || return 1
+  nom="$(basename -- "$dir")"
+  [[ "$nom" == session-* ]] || return 1
+  [[ ! -e "$dir/manifest.tsv" && ! -L "$dir/manifest.tsv" ]]
+}
+
+# Retourne 0 si une session isolée (session-*) s'est terminée proprement
+# sans modification de configuration.
+est_session_isolee_terminee() {
+  local dir="$1"
+  local marqueur="$dir/session-sans-config"
+  est_session_isolee "$dir" || return 1
+  [[ -f "$marqueur" && ! -L "$marqueur" ]] || return 1
+
+  local ligne
+  while IFS= read -r ligne || [[ -n "$ligne" ]]; do
+    if [[ "$ligne" == "statut=session_sans_changement_config" ]]; then
+      return 0
+    fi
+  done < "$marqueur"
+  return 1
+}
+
 # Liste les sauvegardes disponibles dans BACKUP_ROOT (lecture seule).
 lister_sauvegardes() {
   if [[ ! -d "$BACKUP_ROOT" ]]; then
@@ -274,7 +317,7 @@ lister_sauvegardes() {
     return 0
   fi
 
-  local count_backups=0 count_sessions=0 candidate nom manifest format nb_lignes etat_sceau profil_sess
+  local count_backups=0 count_sessions=0 count_interrompues=0 candidate nom manifest format nb_lignes etat_sceau profil_sess
   for candidate in "$BACKUP_ROOT"/shell-*; do
     if [[ ! -d "$candidate" || -L "$candidate" ]]; then
       continue
@@ -326,8 +369,25 @@ lister_sauvegardes() {
     count_backups=$((count_backups + 1))
   done
 
-  if [[ $((count_backups + count_sessions)) -eq 0 ]]; then
+  for candidate in "$BACKUP_ROOT"/session-*; do
+    if [[ ! -d "$candidate" || -L "$candidate" ]]; then
+      continue
+    fi
+    nom="$(basename -- "$candidate")"
+    profil_sess="$(_lire_profil_session "$candidate")"
+    if est_session_isolee_terminee "$candidate"; then
+      printf '  - %-30s | session     | fichiers:  0 | profil: %-12s | état: sans changement de config (non restaurable)\n' "$nom" "$profil_sess"
+      count_sessions=$((count_sessions + 1))
+    else
+      printf '  - %-30s | session     | fichiers:  0 | profil: %-12s | état: interrompue avant config (non restaurable)\n' "$nom" "$profil_sess"
+      count_interrompues=$((count_interrompues + 1))
+    fi
+  done
+
+  if [[ $((count_backups + count_sessions + count_interrompues)) -eq 0 ]]; then
     log_info "Aucune sauvegarde shell-* trouvée dans $BACKUP_ROOT."
+  elif [[ "$count_interrompues" -gt 0 ]]; then
+    log_info "Total : $count_backups sauvegarde(s) restaurable(s), $count_sessions session(s) sans changement de config, $count_interrompues session(s) interrompue(s) avant config dans $BACKUP_ROOT."
   else
     log_info "Total : $count_backups sauvegarde(s) restaurable(s), $count_sessions session(s) sans changement de config dans $BACKUP_ROOT."
   fi

@@ -13,6 +13,7 @@
 #   --apply               Applique réellement les mises à jour
 #   --check, --status     Vérifie les mises à jour disponibles (lecture seule)
 #   --brew-mode <mode>    maj (défaut) | ignorer
+#   --include-core-casks  Inclut Ghostty et la police JetBrains Mono Nerd Font
 #   --include-ia          Inclut les casks de config/Brewfile.ia
 #   --include-apps        Inclut les casks de config/Brewfile.apps
 #   --log                 Active un journal persistant (uniquement avec --apply)
@@ -62,6 +63,7 @@ DRY_RUN=1
 SEEN_DRY_RUN=0
 SEEN_APPLY=0
 BREW_MODE="maj"
+INCLUDE_CORE_CASKS=0
 INCLUDE_IA=0
 INCLUDE_APPS=0
 
@@ -79,6 +81,7 @@ Options :
   --apply               Applique réellement les mises à jour
   --check, --status     Alias de --dry-run (consultation seule)
   --brew-mode <mode>    maj (défaut) | ignorer
+  --include-core-casks  Inclut Ghostty et la police JetBrains Mono Nerd Font
   --include-ia          Inclut config/Brewfile.ia
   --include-apps        Inclut config/Brewfile.apps
   --log                 Active un journal persistant (uniquement avec --apply)
@@ -110,6 +113,9 @@ parse_args() {
         fi
         BREW_MODE="$2"
         shift
+        ;;
+      --include-core-casks)
+        INCLUDE_CORE_CASKS=1
         ;;
       --include-ia)
         INCLUDE_IA=1
@@ -157,6 +163,21 @@ check_prerequisites() {
   if [[ "$BREW_MODE" == ignorer ]]; then
     besoin_brew=0
   fi
+  # Refuser les redirections par lien avant même la mise à jour Homebrew.
+  local entree nom type_dest dest
+  verifier_chaine_parents "$BACKUP_ROOT" "Sauvegardes" || exit "$EXIT_PREREQ"
+  for entree in "${GIT_REPOS_INVENTAIRE[@]}"; do
+    IFS='|' read -r nom _ type_dest _ <<< "$entree"
+    dest="$(resoudre_chemin_repo "$nom" "$type_dest")"
+    verifier_chaine_parents "$dest" "Dépôt Git $nom" || exit "$EXIT_PREREQ"
+  done
+  if [[ -f "$YAZI_PACKAGE_FILE" ]]; then
+    verifier_chaine_parents "$HOME/.config/yazi/flavors" "Thèmes Yazi" || exit "$EXIT_PREREQ"
+    local flavor
+    for flavor in "${YAZI_FLAVORS_INVENTAIRE[@]}"; do
+      verifier_chaine_parents "$HOME/.config/yazi/flavors/$flavor.yazi" "Thème $flavor" || exit "$EXIT_PREREQ"
+    done
+  fi
   verifier_prerequis_logiciels "$besoin_brew" 1
   afficher_bilan_prerequis "$besoin_brew" 1
   if [[ "$PREREQUIS_MANQUANTS" -gt 0 ]]; then
@@ -185,7 +206,7 @@ update_brew_section() {
   fi
 
   local erreurs=0
-  traiter_brewfile "$CONFIG_DIR/Brewfile" "maj" 1 0 || erreurs=$((erreurs + 1))
+  traiter_brewfile "$CONFIG_DIR/Brewfile" "maj" 1 "$INCLUDE_CORE_CASKS" || erreurs=$((erreurs + 1))
 
   if [[ "$INCLUDE_IA" -eq 1 && -f "$CONFIG_DIR/Brewfile.ia" ]]; then
     log_info "--- Groupe facultatif : Outils IA (config/Brewfile.ia) ---"

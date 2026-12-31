@@ -429,6 +429,13 @@ lancer_setup_profil() {
     titre="Installation complète"
   fi
   local messages=("$titre")
+  if [[ "$profil" == "complet" ]]; then
+    local fichier
+    for fichier in Brewfile Brewfile.ia Brewfile.apps; do
+      lire_brewfile "$CONFIG_DIR/$fichier" || return 1
+      messages+=("$fichier — casks proposés : ${BREW_CASKS[*]}")
+    done
+  fi
   if [[ "$profil" == "minimal" ]]; then
     messages+=("Configurations uniquement, sans installation Homebrew.")
   else
@@ -592,7 +599,16 @@ boucle_menu() {
         ;;
       9)
         construire_drapeaux_mode
-        if confirmer_operation_sensible "Mise à jour des outils du projet, Oh My Zsh, plugins et Yazi"; then
+        local choix_casks description_maj="Mise à jour des outils CLI, Oh My Zsh, plugins et Yazi"
+        if ! choix_casks="$(lire_reponse '  Inclure Ghostty et JetBrains Mono Nerd Font déjà installés par Homebrew ? [o/N] : ')"; then
+          log_info "Mise à jour annulée."
+          continue
+        fi
+        if [[ "$choix_casks" == [oO] ]]; then
+          CHILD_FLAGS+=("--include-core-casks")
+          description_maj+=", Ghostty et JetBrains Mono Nerd Font"
+        fi
+        if confirmer_operation_sensible "$description_maj"; then
           bash "$UPDATE_SCRIPT" "${CHILD_FLAGS[@]}" || true
         fi
         pause_retour_menu

@@ -45,7 +45,7 @@ Assistant et scripts de configuration pour personnaliser de manière **sûre, mo
 ├── rollback/
 │   └── rollback-shell.sh             # Liste, vérification et restauration (sélective ou complète)
 ├── tests/
-│   ├── run-tests.sh                  # Suite de 37 tests isolés (environnement jetable uniquement)
+│   ├── run-tests.sh                  # Suite de tests isolés (environnement jetable uniquement)
 │   └── README.md                     # Mode d'emploi des tests
 ├── docs/
 │   ├── deepseek-review-2026-12-31.md # Revue, état des lieux et plan d'action
@@ -133,6 +133,10 @@ Une fois terminé, ouvre une nouvelle fenêtre Ghostty (ou exécute `exec zsh`).
 | `apps` | Applications personnelles facultatives uniquement (`config/Brewfile.apps`) |
 | `complet` | `dev` + `ia` + `apps` (tous les composants) |
 | `personnalise` | Sélection interactive composant par composant |
+
+Le choix 7 affiche les casks de chaque groupe avant la confirmation en mode application. Sur un Mac déjà configuré, privilégier les profils séparés avec `--brew-mode selection`. En ligne de commande, `--profile complet --apply` inclut directement les trois groupes.
+
+Le diagnostic contrôle les dossiers parents des destinations sélectionnées avant l’installation. Un lien symbolique intermédiaire ou un fichier à la place d’un dossier bloque l’opération. Pour les applications connues, le diagnostic compare les casks installés et les noms de fichiers `.app` dans `/Applications` et `~/Applications`. Une application détectée hors Homebrew est conservée par défaut. Seule une confirmation individuelle en mode interactif permet de tenter son installation. Les applications renommées ou installées ailleurs peuvent échapper à ce contrôle.
 
 ### Stratégies Homebrew (`--brew-mode`)
 
@@ -223,16 +227,31 @@ Ghostty lit `~/.config/ghostty/config`, mais donne la priorité à `~/Library/Ap
 
 ---
 
+### Terminal interactif
+
+Quand `bat` est disponible, `cat` utilise `bat --paging=never` avec le style configuré. Pour lire un fichier sans mise en forme, utiliser `/bin/cat`. Si `fzf --zsh` échoue, le shell continue sans charger ses raccourcis.
+
+### Sauvegardes et permissions
+
+Les installations commencent dans `~/.mac-setup-backups/session-*` quand elles incluent Homebrew, Git ou les thèmes Yazi. Dès la première configuration à sauvegarder, le dossier devient une sauvegarde `shell-*`. Une session interrompue avant cette étape figure dans `--list` sans bloquer la restauration. Une sauvegarde `shell-*` incomplète bloque toujours la sélection automatique. Le retour arrière concerne les configurations et ne désinstalle aucun logiciel.
+
+Lors du remplacement de `~/.zshrc`, la copie temporaire est protégée en mode `600` avant le renommage. Un fichier conservé ou déjà identique garde ses droits. La restauration récupère le mode initial.
+
 ## Commandes de maintenance et de sauvegarde
+
+Par défaut, la maintenance Homebrew vise les formules CLI. Le choix 9 propose aussi Ghostty et JetBrains Mono Nerd Font. Les options `--include-core-casks`, `--include-ia` et `--include-apps` sont cumulables et ne mettent à jour que les paquets déjà gérés par Homebrew.
 
 ```bash
 # Vérifier les mises à jour disponibles (simulation)
 bash scripts/update-shell.sh --check
 
+# Simuler aussi les mises à jour de Ghostty et de la police
+bash scripts/update-shell.sh --check --include-core-casks
+
 # Appliquer les mises à jour (outils du projet, Oh My Zsh, plugins vérifiés, Yazi)
 bash scripts/update-shell.sh --apply
 
-# Créer une sauvegarde complète sans rien modifier
+# Créer une sauvegarde sans remplacer les configurations
 bash scripts/setup-shell.sh --backup-only --apply
 
 # Lister les sauvegardes disponibles
@@ -256,5 +275,5 @@ bash rollback/rollback-shell.sh --apply
 - [`docs/deepseek-review-2026-12-31.md`](docs/deepseek-review-2026-12-31.md) — Revue du 31 décembre 2026 : état des lieux, vérifications et plan d'action priorisé (R1 à R12).
 - [`docs/securite-et-limites.md`](docs/securite-et-limites.md) — Mécanismes de sécurité, verrouillage, provenance Git, effets indirects Homebrew et limites du retour arrière.
 - [`docs/recuperation-urgence.md`](docs/recuperation-urgence.md) — Procédure de récupération d'urgence si Zsh ne démarre plus et guide de dépannage.
-- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable, tableau des 37 tests et suivi des validations.
+- [`docs/validation-mac-jetable.md`](docs/validation-mac-jetable.md) — Procédure de validation sur Mac jetable, tableau des tests et suivi des validations.
 - [`docs/archive/`](docs/archive/README.md) — Documents historiques non maintenus (état du projet, prochaines étapes, revue de la PR #1, audit de fiabilité du 27 décembre 2026).

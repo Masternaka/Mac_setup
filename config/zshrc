@@ -2,7 +2,7 @@
 # Configuration Zsh — Mac_setup
 # MAC_SETUP_MANAGED: true
 # Destination prévue : ~/.zshrc
-# Application manuelle : cp config/zshrc ~/.zshrc
+# Application manuelle après sauvegarde : install -m 600 config/zshrc ~/.zshrc
 # Ou via le script    : bash scripts/setup-shell.sh --apply
 # ==============================================================================
 
@@ -69,6 +69,7 @@ if command -v eza >/dev/null 2>&1; then
 fi
 
 if command -v bat >/dev/null 2>&1; then
+  # Garder la coloration et le style de bat, sans ouvrir de pagineur.
   alias cat="bat --paging=never"
 fi
 
@@ -115,7 +116,11 @@ if command -v fzf >/dev/null 2>&1; then
 --color=selected-bg:#45475a \
 --multi"
   fi
-  source <(fzf --zsh)
+  # Les anciennes versions de fzf ne proposent pas cette intégration.
+  if _mac_setup_fzf_init="$(fzf --zsh 2>/dev/null)"; then
+    eval "$_mac_setup_fzf_init"
+  fi
+  unset _mac_setup_fzf_init
 fi
 
 # --- Yazi (fonction 'y' qui change le dossier du shell en quittant Yazi) ---
@@ -125,7 +130,7 @@ if command -v yazi >/dev/null 2>&1; then
     tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
     local cwd
     yazi "$@" --cwd-file="$tmp"
-    if cwd="$(command cat -- "$tmp")" && [[ -n "$cwd" && "$cwd" != "$PWD" ]]; then
+    if cwd="$(/bin/cat -- "$tmp")" && [[ -n "$cwd" && "$cwd" != "$PWD" ]]; then
       builtin cd -- "$cwd"
     fi
     rm -f -- "$tmp"

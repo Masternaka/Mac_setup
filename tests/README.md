@@ -1,6 +1,8 @@
 # Tests automatisés (environnement jetable uniquement)
 
-Le script [`tests/run-tests.sh`](run-tests.sh) regroupe **37 tests** couvrant la validation statique, la simulation, l'installation, la protection de `~/.zshrc`, Homebrew, Git, les sauvegardes, le retour arrière, les verrous, les permissions et les codes de sortie.
+Le script [`tests/run-tests.sh`](run-tests.sh) regroupe les tests couvrant la validation statique, la simulation, l'installation, la protection de `~/.zshrc`, Homebrew, Git, les sauvegardes, le retour arrière, les verrous, les permissions et les codes de sortie.
+
+La validation des fichiers TOML exige Python 3.11 ou supérieur. La CI utilise Python 3.12 et se déclenche sur les pushes et les demandes de fusion vers `main`, ainsi que manuellement.
 
 ## Garde-fous de sécurité
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Script      : tests/run-tests.sh
-# Objectif    : Suite de tests automatisés (37 cas) destinée EXCLUSIVEMENT à un
+# Objectif    : Suite de tests automatisés destinée EXCLUSIVEMENT à un
 #               environnement macOS jetable et isolé (ex. GitHub Actions ou VM).
 #
 # Sécurité    :
@@ -97,6 +97,11 @@ case "$cmd" in
     ;;
   update) exit 0 ;;
   install)
+    # Uniquement le processus de setup explicitement désigné par t38.
+    if [[ "$PPID" == "${TEST_SETUP_PID:-}" ]]; then
+      kill -TERM "$PPID"
+      exit 1
+    fi
     if [[ "${1:-}" == "--cask" ]]; then
       echo "${2:-}" >> "$STATE_DIR/casks"
     else
@@ -182,6 +187,11 @@ if [[ "${1:-}" == "-C" ]]; then
       echo "${FAKE_GIT_BRANCH:-master}"
       exit 0
       ;;
+    checkout)
+      [[ "${2:-}" == "--detach" && -n "${3:-}" ]] || exit 1
+      printf '%s\n' "$3" > "$repo/.git/fake_head"
+      exit 0
+      ;;
     pull)
       exit 0
       ;;
@@ -201,6 +211,7 @@ GITEOF
 
 run_in_env() {
   env -i HOME="$FAKE_HOME" PATH="$TEST_PATH" TERM="dumb" NO_COLOR=1 \
+    MAC_SETUP_APPLICATIONS_DIR="$FAKE_STATE/Applications" \
     SHELL="/bin/zsh" FAKE_STATE_DIR="$FAKE_STATE" \
     FAKE_BREW_FAIL="${FAKE_BREW_FAIL:-0}" \
     FAKE_GIT_FAIL="${FAKE_GIT_FAIL:-0}" \
@@ -213,6 +224,7 @@ run_in_env_pty() {
   local reponses="$1"
   shift
   env -i HOME="$FAKE_HOME" PATH="$TEST_PATH" TERM="dumb" NO_COLOR=1 \
+    MAC_SETUP_APPLICATIONS_DIR="$FAKE_STATE/Applications" \
     SHELL="/bin/zsh" FAKE_STATE_DIR="$FAKE_STATE" \
     FAKE_BREW_FAIL="${FAKE_BREW_FAIL:-0}" \
     FAKE_GIT_FAIL="${FAKE_GIT_FAIL:-0}" \
@@ -308,8 +320,11 @@ import glob, sys
 try:
     import tomllib
 except ImportError:
-    sys.exit(0)
-for p in glob.glob(sys.argv[1] + "/config/**/*.toml", recursive=True):
+    sys.exit("Validation TOML impossible. Python 3.11 ou supérieur requis.")
+files = glob.glob(sys.argv[1] + "/config/**/*.toml", recursive=True)
+if not files:
+    sys.exit("Aucun fichier TOML à valider.")
+for p in files:
     with open(p, "rb") as f:
         tomllib.load(f)
 ' "$PROJECT_DIR"; then
@@ -985,6 +1000,8 @@ t36_ci_shellcheck_strict() {
   local ci_file="$PROJECT_DIR/.github/workflows/ci-macos.yml"
   if [[ -f "$ci_file" ]] \
      && ! grep -E 'shellcheck.*\|\|[[:space:]]*true' "$ci_file" >/dev/null \
+     && grep -q '^  push:' "$ci_file" \
+     && grep -Fq 'actions/setup-python@' "$ci_file" \
      && grep -Fq 'scripts/lib/*.inc' "$ci_file"; then
     pass "36. Workflow CI ShellCheck strict incluant les bibliothèques .inc"
   else
@@ -1091,6 +1108,136 @@ t37_yazi_schema_check() {
   pass "37. Contrôle ciblé Yazi (#:schema, blocage sources fautives, avertissement copies installées)"
 }
 
+t38_interruption_avant_config() {
+  nouvel_env "t38"
+  local rc=0
+  echo '# état initial' > "$FAKE_HOME/.zshrc"
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile minimal --zshrc-policy remplacer >/dev/null
+  # shellcheck disable=SC2016
+  run_in_env bash -c 'export TEST_SETUP_PID=$$; exec bash "$1" --apply --profile terminal' \
+    _ "$PROJECT_DIR/scripts/setup-shell.sh" >/dev/null 2>&1 || rc=$?
+  local liste
+  liste="$(run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --list)"
+  if [[ "$rc" -ne 130 || "$liste" != *"interrompue avant config"* ]] || ! run_in_env bash "$PROJECT_DIR/rollback/rollback-shell.sh" --verify >/dev/null; then
+    fail "38. Interruption avant configuration ou sélection automatique (rc=$rc)"
+    return
+  fi
+  run_in_env_pty "RESTAURER" bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply >/dev/null
+  if [[ "$(cat "$FAKE_HOME/.zshrc")" == "# état initial" ]]; then
+    pass "38. Retour arrière après interruption Homebrew"
+  else
+    fail "38. Restauration après interruption Homebrew"
+  fi
+}
+
+t39_permissions_deploiement() {
+  local mode
+  for mode in 600 644; do
+    nouvel_env "t39-$mode"
+    echo '# original' > "$FAKE_HOME/.zshrc"
+    chmod "$mode" "$FAKE_HOME/.zshrc"
+    run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile minimal --zshrc-policy remplacer >/dev/null
+    if [[ "$(stat -f '%Lp' "$FAKE_HOME/.zshrc")" != 600 ]]; then
+      fail "39. Permissions après déploiement depuis $mode"
+      return
+    fi
+    run_in_env_pty "RESTAURER" bash "$PROJECT_DIR/rollback/rollback-shell.sh" --apply >/dev/null
+    if [[ "$(stat -f '%Lp' "$FAKE_HOME/.zshrc")" != "$mode" ]]; then
+      fail "39. Permissions après restauration depuis $mode"
+      return
+    fi
+  done
+  pass "39. Permissions privées au déploiement et restauration du mode initial"
+}
+
+t40_casks_maintenance() {
+  nouvel_env "t40"
+  local avec sans
+  echo ghostty > "$FAKE_STATE/casks"
+  echo ghostty > "$FAKE_STATE/outdated_casks"
+  sans="$(run_in_env bash "$PROJECT_DIR/scripts/update-shell.sh" --check)"
+  avec="$(run_in_env bash "$PROJECT_DIR/scripts/update-shell.sh" --check --include-core-casks)"
+  if [[ "$sans" != *"brew upgrade --cask ghostty"* && "$avec" == *"brew upgrade --cask ghostty"* && "$avec" != *"brew install --cask"* ]]; then
+    pass "40. Maintenance facultative des casks installés"
+  else
+    fail "40. Plan de mise à jour des casks"
+  fi
+}
+
+t41_parents_intermediaires() {
+  local parent rc
+  for parent in .config/ghostty .oh-my-zsh/custom/plugins; do
+    nouvel_env "t41-${parent##*/}"
+    mkdir -p "$FAKE_HOME/${parent%/*}" "$FAKE_HOME/cible"
+    ln -s "$FAKE_HOME/cible" "$FAKE_HOME/$parent"
+    rc=0
+    run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile dev --zshrc-policy remplacer >/dev/null 2>&1 || rc=$?
+    if [[ "$rc" != 3 || -e "$FAKE_STATE/formulas" || -e "$FAKE_STATE/casks" ]]; then
+      fail "41. Parent intermédiaire accepté ou détection tardive ($parent, rc=$rc)"
+      return
+    fi
+  done
+  pass "41. Parents intermédiaires refusés avant Homebrew"
+}
+
+t42_apps_hors_brew() {
+  nouvel_env "t42"
+  local diagnostic plan
+  mkdir -p "$FAKE_STATE/Applications/Ghostty.app" "$FAKE_HOME/Applications/Droppy.app"
+  diagnostic="$(run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --status --profile complet 2>&1)"
+  plan="$(run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --profile complet 2>&1)"
+  if [[ "$diagnostic" != *"$FAKE_STATE/Applications/Ghostty.app"* || "$diagnostic" != *"$FAKE_HOME/Applications/Droppy.app"* \
+     || "$plan" == *"brew install --cask ghostty"* || "$plan" == *"brew install --cask droppy"* ]]; then
+    fail "42. Diagnostic ou simulation des applications hors Homebrew"
+    return
+  fi
+  run_in_env bash "$PROJECT_DIR/scripts/setup-shell.sh" --apply --profile complet --zshrc-policy remplacer </dev/null >/dev/null
+  if grep -Eq '^(ghostty|droppy)$' "$FAKE_STATE/casks" || ! grep -qx 'font-jetbrains-mono-nerd-font' "$FAKE_STATE/casks"; then
+    fail "42. Conservation des applications hors Homebrew"
+  else
+    pass "42. Applications système et utilisateur conservées"
+  fi
+}
+
+t43_zsh_bat_fzf() {
+  nouvel_env "t43"
+  local sortie
+  # Les deux versions simulées produisent du code, seule la seconde réussit.
+  # shellcheck disable=SC2016
+  if sortie="$(run_in_env /bin/zsh -f -c '
+    function bat { print -r -- "$*" }
+    function defaults { return 1 }
+    function fzf { print "FZF_CHARGE=oui"; print -u2 "option inconnue"; return 1 }
+    source "$1"
+    [[ -z "$FZF_CHARGE" && "$aliases[cat]" == "bat --paging=never" ]] || exit 1
+    function fzf { print "FZF_CHARGE=oui" }
+    source "$1"
+    [[ "$FZF_CHARGE" == oui ]]
+  ' _ "$PROJECT_DIR/config/zshrc" 2>&1)" && [[ -z "$sortie" ]]; then
+    pass "43. Alias bat et intégration conditionnelle de fzf"
+  else
+    fail "43. Initialisation Zsh ($sortie)"
+  fi
+}
+
+t44_revision_verrouillee() {
+  nouvel_env "t44"
+  local projet="$TEST_ROOT/t44/projet" revision sortie
+  mkdir -p "$projet/config"
+  cp -R "$PROJECT_DIR/scripts" "$projet/"
+  # Valeur synthétique réservée au faux Git de ce test.
+  revision="$(printf '%040d' 42)"
+  printf 'oh-my-zsh\t%s\n' "$revision" > "$projet/config/plugins-lock.tsv"
+  run_in_env "$FAKE_BIN/git" clone https://github.com/ohmyzsh/ohmyzsh.git "$FAKE_HOME/.oh-my-zsh"
+  run_in_env bash "$projet/scripts/update-shell.sh" --brew-mode ignorer --apply >/dev/null
+  sortie="$(run_in_env bash "$projet/scripts/update-shell.sh" --brew-mode ignorer --check)"
+  if [[ "$(cat "$FAKE_HOME/.oh-my-zsh/.git/fake_head")" == "$revision" && "$sortie" == *"déjà sur la révision verrouillée"* ]]; then
+    pass "44. Alignement du dépôt simulé sur le verrou et second passage stable"
+  else
+    fail "44. Révision Git verrouillée"
+  fi
+}
+
 main() {
   echo "=== Suite de tests isolés Mac_setup (environnement jetable) ==="
   t01_syntax_bash
@@ -1130,6 +1277,13 @@ main() {
   t35_rollback_permissions
   t36_ci_shellcheck_strict
   t37_yazi_schema_check
+  t38_interruption_avant_config
+  t39_permissions_deploiement
+  t40_casks_maintenance
+  t41_parents_intermediaires
+  t42_apps_hors_brew
+  t43_zsh_bat_fzf
+  t44_revision_verrouillee
 
   echo ""
   echo "=== Bilan : $PASS_COUNT réussis, $FAIL_COUNT échoués ==="

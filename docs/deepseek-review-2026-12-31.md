@@ -9,6 +9,8 @@
 
 ---
 
+> **Suivi du 31 décembre, après `e7ec564`** — Le rapport et sa liste de contrôle ci-dessous décrivent la revue d’origine. Les modifications locales couvrent R2 à R7 et R9 à R11. L’alias `cat` vers `bat` est conservé à la demande de Gabriel. Pour R1, R8 et R12, voir le [suivi des validations](validation-mac-jetable.md#5-suivi-des-validations). La CI sur ces changements, les essais en VM et le choix des révisions réelles restent à faire.
+
 ## 1. Synthèse
 
 La base du projet est solide : scripts modulaires compatibles Bash 3.2, mode simulation par défaut, verrouillage, sauvegardes versionnées, diagnostic et retour arrière. Le dépôt local est propre et aligné sur `origin/main`.

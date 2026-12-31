@@ -2,14 +2,14 @@
 
 Conformément à `AGENTS.md`, aucune modification ni aucun test fonctionnel n'est exécuté sur le Mac principal pendant le développement. Voici comment valider l'ensemble du projet sur un environnement macOS jetable (VM macOS, session utilisateur dédiée de test ou runner GitHub Actions).
 
-> **État au 31 décembre 2026 :** le commit courant de `main` (`6e811ef`) n'a pas encore été validé par la CI. Voir la section [Suivi des validations](#5-suivi-des-validations) et la revue [`deepseek-review-2026-12-31.md`](deepseek-review-2026-12-31.md).
+> **État au 31 décembre 2026 :** les changements locaux après `e7ec564` restent à valider en CI et en VM. Voir la section [Suivi des validations](#5-suivi-des-validations) et la revue [`deepseek-review-2026-12-31.md`](deepseek-review-2026-12-31.md).
 
 ---
 
 ## 1. Préparation d'un environnement jetable
 
 Options recommandées :
-1. **Workflow GitHub Actions** : [`.github/workflows/ci-macos.yml`](../.github/workflows/ci-macos.yml) (déclenchement manuel `workflow_dispatch` sur le runner `macos-15-intel`).
+1. **Workflow GitHub Actions** : [`.github/workflows/ci-macos.yml`](../.github/workflows/ci-macos.yml) (push et demande de fusion vers `main` ou lancement manuel, ShellCheck sous Linux et tests sur `macos-15-intel`).
 2. **Machine virtuelle macOS** (UTM, Tart, Parallels ou VMware Fusion) avec instantané (snapshot) avant le test.
 3. **Compte utilisateur macOS jetable** créé uniquement pour les tests, puis supprimé après validation.
 
@@ -34,7 +34,7 @@ done
 zsh -n config/zshrc
 ```
 
-### B. Suite automatisée isolée (37 tests, bouchons simulés)
+### B. Suite automatisée isolée (Python 3.11 ou supérieur, outils simulés)
 ```bash
 MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 ```
@@ -81,7 +81,7 @@ MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 | --- | --- | --- | --- |
 | 1 | Validation syntaxique Bash 3.2 | **Réalisé** | Oui (`t01`) |
 | 2 | Validation syntaxique Zsh | **Réalisé** | Oui (`t02`) |
-| 3 | Validation des fichiers TOML | Relecture manuelle (`tomllib` absent sur Python 3.9) ; `t03` peut passer sans valider — voir R11 | Oui (`t03`) |
+| 3 | Validation des fichiers TOML | Python 3.12 en CI | Oui (`t03`) |
 | 4 | Validation des Brewfiles (lecture statique) | **Réalisé** | Oui (`t04`) |
 | 5 | Simulation sans modification | À exécuter en jetable | Oui (`t05`) |
 | 6 | Installation sur environnement vierge | À exécuter en jetable | Oui (`t06`) |
@@ -116,8 +116,21 @@ MAC_SETUP_ALLOW_DISPOSABLE_TESTS=1 /bin/bash tests/run-tests.sh
 | 35 | Détection/correction des permissions au rollback et échec `chmod` | À exécuter en jetable | Oui (`t35`) |
 | 36 | Workflow CI ShellCheck bloquant incluant les `.inc` | À exécuter en jetable | Oui (`t36`) |
 | 37 | Clé racine `$schema` dans les sources et les copies installées de Yazi | À exécuter en jetable | Oui (`t37`) |
+| 38 | Interruption pendant Homebrew et restauration automatique | VM ou CI | Oui (`t38`) |
+| 39 | Déploiement privé de Zsh et restauration des modes 600 et 644 | VM ou CI | Oui (`t39`) |
+| 40 | Maintenance des casks de base avec et sans option | VM ou CI | Oui (`t40`) |
+| 41 | Parents intermédiaires liés avant installation | VM ou CI | Oui (`t41`) |
+| 42 | Ghostty et Droppy présents hors Homebrew | VM ou CI | Oui (`t42`) |
+| 43 | Alias bat et intégration fzf disponible ou incompatible | VM ou CI | Oui (`t43`) |
+| 44 | Alignement sur une révision Git simulée et idempotence | VM ou CI | Oui (`t44`) |
 
-> **Note TOML :** `t03` passe actuellement sans rien valider lorsque `tomllib` est absent (Python < 3.11), ce qui est le cas sur le Mac local (Python 3.9.6). Voir la recommandation R11 de la revue DeepSeek.
+La validation TOML échoue si `tomllib` manque ou si aucun fichier TOML n’est trouvé.
+
+### Vérifications complémentaires en VM
+
+1. Dans Zsh interactif, vérifier `alias cat`, la coloration de `cat README.md` et le rendu brut de `/bin/cat README.md`. Tester aussi une version de fzf sans intégration Zsh et vérifier que le démarrage reste silencieux.
+2. Après validation des plugins, relever `git -C ~/.oh-my-zsh rev-parse HEAD` et la même commande pour chaque dépôt sous `~/.oh-my-zsh/custom/plugins/` (adapter si `ZSH_CUSTOM` est défini). Reporter uniquement les six révisions validées dans [plugins-lock.tsv](../config/plugins-lock.tsv), avec une tabulation entre nom et SHA.
+3. Sur un nouvel instantané, vérifier une installation avec verrou puis simuler et appliquer la mise à jour. Tester un dépôt propre dont la révision diffère du verrou. Vérifier le retour au SHA approuvé en HEAD détachée, puis l’absence de changement au second passage. Consigner les résultats avant utilisation sur le Mac principal.
 
 ## 4. Préparation d’une VM vierge depuis le choix 15
 
@@ -137,11 +150,11 @@ La suite automatisée ne lance aucun de ces installateurs. Restaurer l’instant
 
 | Validation | Dernier état connu | Date / référence |
 | --- | --- | --- |
-| Syntaxe Bash 3.2 et Zsh | ✅ OK en local | 31/12/2026, commit `6e811ef` |
-| ShellCheck | ⏳ À exécuter en CI (absent du Mac local) | — |
+| Syntaxe Bash 3.2 et Zsh | ✅ OK en local | 31/12/2026, modifications locales après `e7ec564` |
+| ShellCheck | OK en local, contrôle CI requis | 31/12/2026, ShellCheck 0.12.0 |
 | Dernier run CI vert | ✅ `success` sur la PR #1 (36 tests) | 27/12/2026, commit `47859ad`, run `52034886451` |
-| CI sur `main` (`6e811ef`, 37 tests) | ❌ Pas encore exécutée | À lancer (recommandation R1) |
-| Suite de 37 tests isolés | ⏳ À exécuter en VM ou en CI | — |
+| CI sur `main` pour ces changements | ❌ Pas encore exécutée | À lancer (recommandation R1) |
+| Suite de tests isolés | ⏳ À exécuter en VM ou en CI | — |
 | Validation fonctionnelle réelle (VM macOS) | ⏳ À faire | — |
 | Préparation d’une VM vierge (choix 15) | ⏳ À faire | — |
 | Déploiement sur le Mac principal | ⛔ En attente des étapes précédentes | — |

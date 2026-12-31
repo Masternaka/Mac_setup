@@ -1,6 +1,8 @@
 name: Validation Mac_setup (macOS jetable)
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   pull_request:
     branches: [main]
@@ -48,7 +50,12 @@ jobs:
       - name: Vérification syntaxique Zsh
         run: zsh -n config/zshrc
 
-      - name: Suite de tests isolés (36 cas)
+      - name: Python pour la validation TOML
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Suite de tests isolés
         env:
           MAC_SETUP_ALLOW_DISPOSABLE_TESTS: "1"
         run: /bin/bash tests/run-tests.sh

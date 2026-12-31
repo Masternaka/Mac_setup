@@ -156,7 +156,7 @@ traiter_brewfile() {
   lire_brewfile "$fichier" || return 1
 
   if [[ "$DRY_RUN" -eq 1 && "${BREW_DISPONIBLE:-1}" -eq 0 ]]; then
-    local paquet
+    local paquet chemin_app
     log_warn "Inventaire indicatif de $fichier : présence et mises à jour non vérifiables."
     if [[ "$inclure_formules" -eq 1 && "${#BREW_FORMULAS[@]}" -gt 0 ]]; then
       for paquet in "${BREW_FORMULAS[@]}"; do
@@ -165,7 +165,12 @@ traiter_brewfile() {
     fi
     if [[ "$inclure_casks" -eq 1 && "${#BREW_CASKS[@]}" -gt 0 ]]; then
       for paquet in "${BREW_CASKS[@]}"; do
-        log_info "[SIMULATION] Cask à vérifier ($mode) : $paquet"
+        if chemin_app="$(detecter_app_hors_brew "$paquet")"; then
+          log_warn "Application présente hors Homebrew ($paquet) : $chemin_app — conservée sans installation automatique."
+          RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
+        else
+          log_info "[SIMULATION] Cask à vérifier ($mode) : $paquet"
+        fi
       done
     fi
     return 0
@@ -226,6 +231,7 @@ traiter_brewfile() {
 
   # --- Traitement des casks (si activé) ---
   if [[ "$inclure_casks" -eq 1 && "$count_c" -gt 0 ]]; then
+    local chemin_app
     for ((i = 0; i < count_c; i++)); do
       nom="${BREW_CASKS[i]}"
       if contient_element "$INSTALLED_CASKS" "$nom"; then
@@ -239,6 +245,26 @@ traiter_brewfile() {
           fi
         else
           log_ok "Déjà installé (cask) : $nom"
+        fi
+      elif chemin_app="$(detecter_app_hors_brew "$nom")"; then
+        if [[ "$mode" == "maj" ]]; then
+          log_warn "Application présente hors Homebrew ($nom) : $chemin_app (ignorée en mode mise à jour)."
+          RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
+        elif [[ "$DRY_RUN" -eq 1 ]]; then
+          log_warn "Application présente hors Homebrew ($nom) : $chemin_app"
+          log_info "[SIMULATION] Application existante conservée sans installation Homebrew automatique ($nom)."
+          RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
+        elif [[ -t 0 ]]; then
+          log_warn "Application présente hors Homebrew ($nom) : $chemin_app"
+          if rep="$(lire_reponse "  Conserver l'application existante '$nom' ou installer quand même via Homebrew ? Installer [o/N] : ")" && [[ "$rep" == "o" || "$rep" == "O" ]]; then
+            _installer_paquet_brew "cask" "$nom" "$backup_dir" || erreurs=$((erreurs + 1))
+          else
+            log_info "Application existante conservée (hors Homebrew) : $nom ($chemin_app)"
+            RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
+          fi
+        else
+          log_warn "Application présente hors Homebrew ($nom) : $chemin_app — conservée (mode non interactif)."
+          RPT_BREW_SKIPPED=$((RPT_BREW_SKIPPED + 1))
         fi
       else
         if [[ "$mode" == "maj" ]]; then

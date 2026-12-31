@@ -45,7 +45,9 @@ ZSH_CUSTOM_DIR="${ZSH_CUSTOM:-$OH_MY_ZSH_DIR/custom}"
 BACKUP_ROOT="$HOME/.mac-setup-backups"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 BACKUP_DIR="$BACKUP_ROOT/shell-$TIMESTAMP"
+SESSION_DIR="$BACKUP_ROOT/session-$TIMESTAMP"
 BACKUP_CREATED=0
+SESSION_CREATED=0
 NB_COPIES=0
 
 GHOSTTY_MACOS_ALT_DIR="$HOME/Library/Application Support/com.mitchellh.ghostty"
@@ -371,27 +373,42 @@ warn_ghostty_macos_alt() {
   done
 }
 
-# --- Gestion du dossier de sauvegarde ---
+# --- Gestion des dossiers de session (session-*) et de sauvegarde (shell-*) ---
+chemin_disponible() {
+  local base="$1" candidat="$1" suffixe=1
+  while [[ -e "$candidat" || -L "$candidat" ]]; do
+    candidat="$(printf '%s-%02d' "$base" "$suffixe")"
+    suffixe=$((suffixe + 1))
+  done
+  printf '%s' "$candidat"
+}
+
+ensure_session_dir() {
+  SESSION_DIR="$(chemin_disponible "$SESSION_DIR")"
+  run mkdir -p -m 700 "$BACKUP_ROOT"
+  run mkdir -m 700 "$SESSION_DIR"
+  log_info "Dossier de métadonnées de session : $SESSION_DIR"
+  enregistrer_etat_initial "$SESSION_DIR" "$PROFILE" "$(liste_composants_actifs)"
+  SESSION_CREATED=1
+}
+
 ensure_backup_dir() {
-  if [[ "$BACKUP_CREATED" -eq 0 ]]; then
-    if [[ -e "$BACKUP_DIR" ]]; then
-      local base_backup_dir="$BACKUP_DIR" suffixe=1 candidat=""
-      while true; do
-        candidat="${base_backup_dir}-$(printf '%02d' "$suffixe")"
-        if [[ ! -e "$candidat" ]]; then
-          BACKUP_DIR="$candidat"
-          break
-        fi
-        suffixe=$((suffixe + 1))
-      done
-    fi
+  if [[ "$BACKUP_CREATED" -eq 1 ]]; then
+    return 0
+  fi
+  BACKUP_DIR="$(chemin_disponible "$BACKUP_DIR")"
+  if [[ "$SESSION_CREATED" -eq 1 ]]; then
+    [[ -d "$SESSION_DIR" && ! -L "$SESSION_DIR" ]] || arreter "Dossier de session invalide : $SESSION_DIR"
+    run mv -h -- "$SESSION_DIR" "$BACKUP_DIR"
+    SESSION_DIR="$BACKUP_DIR"
+  else
     run mkdir -p -m 700 "$BACKUP_ROOT"
     run mkdir -m 700 "$BACKUP_DIR"
-    log_info "Dossier de sauvegarde : $BACKUP_DIR"
-    run ajouter_ligne "$BACKUP_DIR/manifest.tsv" $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie'
     enregistrer_etat_initial "$BACKUP_DIR" "$PROFILE" "$(liste_composants_actifs)"
-    BACKUP_CREATED=1
   fi
+  log_info "Dossier de sauvegarde : $BACKUP_DIR"
+  run ajouter_ligne "$BACKUP_DIR/manifest.tsv" $'version\tetat\trelatif\tdestination\tpermissions\tavant\tdeploie'
+  BACKUP_CREATED=1
 }
 
 # --- Décision préalable sur ~/.zshrc (avant toute installation) ---
@@ -443,17 +460,17 @@ etape_homebrew() {
   local erreurs=0
 
   if [[ "$DO_BREW_CLI" -eq 1 || "$DO_BREW_CASKS_CORE" -eq 1 ]]; then
-    traiter_brewfile "$CONFIG_DIR/Brewfile" "$BREW_MODE" "$DO_BREW_CLI" "$DO_BREW_CASKS_CORE" "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile" "$BREW_MODE" "$DO_BREW_CLI" "$DO_BREW_CASKS_CORE" "$SESSION_DIR" || erreurs=$((erreurs + 1))
   fi
 
   if [[ "$DO_BREW_IA" -eq 1 && -f "$CONFIG_DIR/Brewfile.ia" ]]; then
     log_info "--- Groupe facultatif : Outils IA (config/Brewfile.ia) ---"
-    traiter_brewfile "$CONFIG_DIR/Brewfile.ia" "$BREW_MODE" 1 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile.ia" "$BREW_MODE" 1 1 "$SESSION_DIR" || erreurs=$((erreurs + 1))
   fi
 
   if [[ "$DO_BREW_APPS" -eq 1 && -f "$CONFIG_DIR/Brewfile.apps" ]]; then
     log_info "--- Groupe facultatif : Applications macOS (config/Brewfile.apps) ---"
-    traiter_brewfile "$CONFIG_DIR/Brewfile.apps" "$BREW_MODE" 1 1 "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+    traiter_brewfile "$CONFIG_DIR/Brewfile.apps" "$BREW_MODE" 1 1 "$SESSION_DIR" || erreurs=$((erreurs + 1))
   fi
 
   return "$erreurs"
@@ -471,7 +488,7 @@ etape_git_plugins() {
   for entree in "${GIT_REPOS_INVENTAIRE[@]}"; do
     IFS='|' read -r nom url type_dest branche sentinelle <<< "$entree"
     dest="$(resoudre_chemin_repo "$nom" "$type_dest")"
-    installer_repo_git_securise "$nom" "$url" "$dest" "$branche" "$sentinelle" "$BACKUP_DIR" || erreurs=$((erreurs + 1))
+    installer_repo_git_securise "$nom" "$url" "$dest" "$branche" "$sentinelle" "$SESSION_DIR" || erreurs=$((erreurs + 1))
   done
   return "$erreurs"
 }
@@ -504,7 +521,7 @@ etape_yazi_flavors() {
     log_info "Installation du flavor Yazi : $flavor"
     if run ya pkg add "$pkg_spec"; then
       if [[ "$DRY_RUN" -eq 0 ]]; then
-        enregistrer_ajouts_session "$BACKUP_DIR" "yazi_flavor" "$flavor"
+        enregistrer_ajouts_session "$SESSION_DIR" "yazi_flavor" "$flavor"
       fi
     else
       log_error "Échec de l'installation du flavor Yazi : $flavor"
@@ -703,10 +720,11 @@ main() {
   # Décider du sort de ~/.zshrc avant toute installation Homebrew/Git/Yazi
   preparer_decision_zshrc
 
-  # Si --apply et des opérations Homebrew/Git sont prévues, initialiser la sauvegarde
-  # d'état initial dès maintenant pour enregistrer les ajouts de session.
+  # Si --apply et des opérations Homebrew/Git/Yazi sont prévues, initialiser un
+  # dossier de session isolé (session-*, hors glob shell-*) pour enregistrer
+  # l'état initial et les ajouts sans créer de manifeste avant l'étape 4.
   if [[ "$DRY_RUN" -eq 0 && ( "$besoin_brew" -eq 1 || "$besoin_git" -eq 1 || "$DO_YAZI_FLAVORS" -eq 1 ) ]]; then
-    ensure_backup_dir
+    ensure_session_dir
   fi
 
   local err_etapes=0
@@ -727,15 +745,21 @@ main() {
       enregistrer_marqueur_session_sans_config "$BACKUP_DIR" "$PROFILE"
     fi
 
-    local i
+    local i mode_cible
     for ((i = 0; i < NB_COPIES; i++)); do
-      remplacer "${SOURCES[i]}" "${DESTINATIONS[i]}" "${AVANT[i]}" "${APRES[i]}"
+      mode_cible=""
+      if [[ "${DESTINATIONS[i]}" == "$HOME/.zshrc" ]]; then
+        mode_cible="600"
+      fi
+      remplacer "${SOURCES[i]}" "${DESTINATIONS[i]}" "${AVANT[i]}" "${APRES[i]}" "$mode_cible"
       if [[ "$DRY_RUN" -eq 1 ]]; then
         RPT_CONFIGS_TO_DEPLOY=$((RPT_CONFIGS_TO_DEPLOY + 1))
       else
         RPT_CONFIGS_DEPLOYED=$((RPT_CONFIGS_DEPLOYED + 1))
       fi
     done
+  elif [[ "$SESSION_CREATED" -eq 1 ]]; then
+    enregistrer_marqueur_session_sans_config "$SESSION_DIR" "$PROFILE"
   fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -764,6 +788,8 @@ main() {
     else
       log_info "Sauvegarde horodatée : $BACKUP_DIR"
     fi
+  elif [[ "$SESSION_CREATED" -eq 1 ]]; then
+    log_info "Historique de session enregistré (aucune configuration modifiée) : $SESSION_DIR"
   fi
   log_info "Ouvre une nouvelle fenêtre Ghostty (ou exécute 'exec zsh') pour charger la configuration."
   afficher_rapport_final "Succès complet"

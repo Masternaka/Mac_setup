@@ -40,6 +40,43 @@ CONFIG_FILES_INVENTAIRE=(
   "bat/config|.config/bat/config|bat"
 )
 
+# --- Correspondance explicite cask -> bundle(s) .app (détection hors Homebrew) ---
+# Format : nom_cask|NomBundle.app[|Variante.app...]
+# Seuls les casks installant une application .app dans /Applications ou ~/Applications
+# sont listés ici (les polices et outils CLI purs en sont exclus).
+CASK_APPS_INVENTAIRE=(
+  "ghostty|Ghostty.app"
+  "caskhub|CaskHub.app|Caskhub.app"
+  "droppy|Droppy.app"
+  "fluidvoice|FluidVoice.app"
+  "helium-browser|Helium.app|Helium Browser.app"
+  "homebrew-app|Homebrew.app"
+  "peel|Peel.app"
+  "puremac|PureMac.app"
+  "thaw|Thaw.app"
+  "vorssaint|Vorssaint.app|VorsSaint.app"
+)
+
+# Les tests remplacent ces deux racines par des dossiers isolés.
+detecter_app_hors_brew() {
+  local entree racine bundle candidat
+  local -a noms
+  for entree in "${CASK_APPS_INVENTAIRE[@]}"; do
+    [[ "${entree%%|*}" == "$1" ]] || continue
+    IFS='|' read -r -a noms <<< "${entree#*|}"
+    for racine in "${MAC_SETUP_APPLICATIONS_DIR:-/Applications}" "${MAC_SETUP_USER_APPLICATIONS_DIR:-$HOME/Applications}"; do
+      for bundle in "${noms[@]}"; do
+        candidat="${racine%/}/$bundle"
+        if [[ -d "$candidat" || -L "$candidat" ]]; then
+          printf '%s' "$candidat"
+          return 0
+        fi
+      done
+    done
+  done
+  return 1
+}
+
 # Résout le chemin complet d'un dépôt Git de l'inventaire.
 resoudre_chemin_repo() {
   local nom="$1"

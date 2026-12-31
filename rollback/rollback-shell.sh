@@ -283,6 +283,10 @@ resolve_backup_dir() {
     exit "$EXIT_ERR"
   fi
 
+  if est_session_isolee "$TARGET_BACKUP"; then
+    arreter "Ce dossier correspond à une session sans sauvegarde de configuration (non restaurable) : $TARGET_BACKUP"
+  fi
+
   if [[ ! -f "$TARGET_BACKUP/manifest.tsv" || -L "$TARGET_BACKUP/manifest.tsv" ]]; then
     log_error "Fichier manifest.tsv introuvable ou invalide dans : $TARGET_BACKUP"
     exit "$EXIT_ERR"
